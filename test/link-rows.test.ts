@@ -169,6 +169,9 @@ describe("attributeRecords", () => {
 
 describe("rowDetail", () => {
   const modemRow: LinkRow = {
+    data1: 0,
+    data2: 0,
+    data3: 0,
     target: MODEM,
     name: "modem",
     group: 0,
@@ -177,6 +180,9 @@ describe("rowDetail", () => {
     pending: false,
   };
   const deviceRow = (group: number): LinkRow => ({
+    data1: 0,
+    data2: 0,
+    data3: 0,
     target: "39.43.A8",
     name: "Keypad",
     group,

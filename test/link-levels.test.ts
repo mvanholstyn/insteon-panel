@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ALDBRecord } from "../src/data/device";
-import { levelText, responderRecord } from "../src/device/link-levels";
+import { drivesLoad, levelText, loadRecord } from "../src/device/link-levels";
 import { localize } from "../src/localize/localize";
 
 const t = (key: string, replace?: Record<string, unknown>) => localize("en", key, replace);
@@ -27,6 +27,11 @@ describe("levelText", () => {
     expect(levelText(0x01, rec({ data1: 255, data2: 28 }), t)).toBe("100% · 0.5 s");
   });
 
+  it("gives slow ramps in minutes", () => {
+    expect(levelText(0x01, rec({ data1: 255, data2: 1 }), t)).toBe("100% · 8 min");
+    expect(levelText(0x01, rec({ data1: 255, data2: 11 }), t)).toBe("100% · 1.5 min");
+  });
+
   it("leaves out a ramp rate it doesn't know", () => {
     expect(levelText(0x01, rec({ data1: 0, data2: 0 }), t)).toBe("0%");
   });
@@ -42,20 +47,41 @@ describe("levelText", () => {
   });
 });
 
-describe("responderRecord", () => {
-  it("finds the responder record for the controller and group, preferring the button", () => {
-    const one = rec({ data3: 1 });
-    const two = rec({ data3: 2 });
+describe("drivesLoad", () => {
+  it("counts every record on a single-load device", () => {
+    expect(drivesLoad(rec({ data3: 0 }), "paddle_bar")).toBe(true);
+    expect(drivesLoad(rec({ data3: 3 }), undefined)).toBe(true);
+  });
+
+  it("on a keypad, counts only the load button, with 0 meaning button 1", () => {
+    expect(drivesLoad(rec({ data3: 0 }), "keypad_6")).toBe(true);
+    expect(drivesLoad(rec({ data3: 1 }), "keypad_8")).toBe(true);
+    expect(drivesLoad(rec({ data3: 3 }), "keypad_8")).toBe(false);
+    expect(drivesLoad(rec({ data3: 3 }), "keypad_i3_4", 3)).toBe(true);
+    expect(drivesLoad(rec({ data3: 1 }), "keypad_i3_4", 3)).toBe(false);
+  });
+
+  it("on a FanLinc, counts the light, not the fan", () => {
+    expect(drivesLoad(rec({ data3: 1 }), "fanlinc")).toBe(true);
+    expect(drivesLoad(rec({ data3: 2 }), "fanlinc")).toBe(false);
+  });
+});
+
+describe("loadRecord", () => {
+  it("finds the responder record for the controller and group that drives the load", () => {
+    const led = rec({ data3: 3 });
+    const load = rec({ data3: 0 });
     const records = [
       rec({ is_controller: true }),
       rec({ group: 2 }),
       rec({ target: "22.22.22" }),
       rec({ in_use: false }),
-      one,
-      two,
+      led,
+      load,
     ];
-    expect(responderRecord(records, "111111", 1, 2)).toBe(two);
-    expect(responderRecord(records, "11.11.11", 1)).toBe(one);
-    expect(responderRecord(undefined, "11.11.11", 1)).toBeUndefined();
+    expect(loadRecord(records, "111111", 1, "keypad_6")).toBe(load);
+    expect(loadRecord([led], "11.11.11", 1, "keypad_6")).toBeUndefined();
+    expect(loadRecord([led], "11.11.11", 1, "paddle_bar")).toBe(led);
+    expect(loadRecord(undefined, "11.11.11", 1, undefined)).toBeUndefined();
   });
 });

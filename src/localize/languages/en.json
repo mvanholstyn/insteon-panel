@@ -283,6 +283,7 @@
         "pending_row": "Not written yet",
         "level": "{level}%",
         "ramp": "{seconds} s",
+        "ramp_minutes": "{minutes} min",
         "turns_on": "Turns on",
         "turns_off": "Turns off"
       },

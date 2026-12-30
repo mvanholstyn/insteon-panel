@@ -216,20 +216,33 @@ describe("insteon-device-overview-page", () => {
     expect(items.some((item) => item.getAttribute("type") === "button")).toBe(true);
   });
 
-  it("shows the level and ramp each responder uses", async () => {
+  it("shows the level and ramp each responder uses for its load", async () => {
     const aldb = [
       ...records,
+      // The load (button A) responds to the old keypad's group 3 at 40% over 2 s,
+      // and button C only lights its LED for it.
       rec({
         group: 3,
         target: "39.43.A8",
         target_name: "Family Room Keypad OLD",
         data1: 102,
         data2: 27,
+        data3: 1,
+      }),
+      rec({
+        group: 3,
+        target: "39.43.A8",
+        target_name: "Family Room Keypad OLD",
+        data1: 255,
+        data2: 28,
         data3: 3,
       }),
       rec({ is_controller: true, group: 4, target: "60.79.C2", target_name: "Nook Light" }),
     ];
-    const nook = [rec({ group: 4, target: "60.7D.D6", data1: 255, data2: 28, data3: 1 })];
+    const nook = [
+      rec({ group: 4, target: "60.7D.D6", data1: 255, data2: 31, data3: 2 }),
+      rec({ group: 4, target: "60.7D.D6", data1: 255, data2: 28, data3: 0 }),
+    ];
     const el = await mount(
       makeHass(
         defaults({
@@ -237,13 +250,15 @@ describe("insteon-device-overview-page", () => {
         }),
       ),
     );
-    // This keypad responds to the old keypad at 40% over 2 s.
-    await select(el, 3);
     expect(text(el)).toContain("40% · 2 s");
-    // Nook Light responds to this keypad's button D at 100% over 0.5 s.
+    await select(el, 3);
+    expect(text(el)).toContain("Family Room Keypad OLD");
+    expect(text(el)).not.toContain("100% ·");
+    // Nook Light's load responds to this keypad's button D at 100% over 0.5 s.
     await select(el, 4);
     expect(text(el)).toContain("Nook Light");
     expect(text(el)).toContain("100% · 0.5 s");
+    expect(text(el)).not.toContain("0.1 s");
   });
 
   it("navigates to the other device from a row", async () => {

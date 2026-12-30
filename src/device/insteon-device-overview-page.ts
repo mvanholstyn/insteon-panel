@@ -45,7 +45,7 @@ import {
 import type { InsteonScene } from "../data/scene";
 import { fetchInsteonScenes } from "../data/scene";
 import { paneState } from "./pane-state";
-import { levelText, responderRecord } from "./link-levels";
+import { drivesLoad, levelText, loadRecord } from "./link-levels";
 import type { AttributedLinks, ButtonLinks, LinkRow, RowDetail } from "./link-rows";
 import {
   attributeRecords,
@@ -827,12 +827,20 @@ class InsteonDeviceOverviewPage extends LitElement {
     }
     const { localize } = this.insteon;
     if (section === "controlled_by") {
-      const record = responderRecord(this._aldb, row.target, row.group, this._selectedGroup);
-      return levelText(this._device.cat ?? undefined, record, localize);
+      // The row is this device's own responder record.
+      const layout = plateLayout(this._device.cat, this._device.subcat);
+      return drivesLoad(row, layout, this._loadGroup)
+        ? levelText(this._device.cat ?? undefined, row, localize)
+        : undefined;
     }
-    const target = this._responders[normalizeAddress(row.target)];
-    const record = responderRecord(target, this._device.address, row.group);
-    return levelText(entry ? catSubcatFromModel(entry.model)?.[0] : undefined, record, localize);
+    const pair = entry ? catSubcatFromModel(entry.model) : undefined;
+    const record = loadRecord(
+      this._responders[normalizeAddress(row.target)],
+      this._device.address,
+      row.group,
+      pair ? plateLayout(pair[0], pair[1]) : undefined,
+    );
+    return levelText(pair?.[0], record, localize);
   }
 
   private _rowPath(row: LinkRow, detail: RowDetail, entryId?: string): string | undefined {

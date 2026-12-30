@@ -10,6 +10,10 @@ export interface LinkRow {
   isModem: boolean;
   isController: boolean;
   pending: boolean;
+  // The record's link data: for a responder, its level, ramp rate and button.
+  data1: number;
+  data2: number;
+  data3: number;
 }
 
 export interface ButtonLinks {
@@ -46,6 +50,9 @@ const toRow = (rec: ALDBRecord, modem?: string): LinkRow => ({
   isModem: isModemTarget(rec, modem),
   isController: rec.is_controller,
   pending: rec.dirty,
+  data1: rec.data1,
+  data2: rec.data2,
+  data3: rec.data3,
 });
 
 const responderButton = (
