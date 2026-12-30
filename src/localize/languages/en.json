@@ -289,7 +289,7 @@
         "pending": "Some of these links have not been written to the device yet. Write or undo them from the All-Link Database tab.",
         "pending_row": "Not written yet",
         "other_links_short": "Other links",
-        "broken_links": "{count, plural, one {# link on this device is broken} other {# links on this device are broken}}.",
+        "broken_links": "{count, plural, one {# link on this device needs fixing} other {# links on this device need fixing}}.",
         "broken_links_where": "See {where}.",
         "problem": {
           "one_sided": "One-sided: the other device has no matching record",

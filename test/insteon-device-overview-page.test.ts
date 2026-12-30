@@ -240,7 +240,9 @@ describe("insteon-device-overview-page", () => {
         }),
       ),
     );
-    expect(text(el)).toContain("2 links on this device are broken. See Button B, Other links.");
+    expect(text(el)).toContain(
+      "4 links on this device need fixing. See Button B, Button C, Button D, Other links.",
+    );
     expect(text(el)).not.toContain("One-sided");
     await select(el, 2);
     const problem = el.shadowRoot!.querySelector(".problem")!;
@@ -274,7 +276,9 @@ describe("insteon-device-overview-page", () => {
       ),
     );
     // This one, and the unused group 0 link to Nook Light.
-    expect(text(el)).toContain("2 links on this device are broken. See Other links.");
+    expect(text(el)).toContain(
+      "4 links on this device need fixing. See Button C, Button D, Other links.",
+    );
   });
 
   it("shows a link whose other device isn't read as unchecked, not broken", async () => {
@@ -294,8 +298,11 @@ describe("insteon-device-overview-page", () => {
         }),
       ),
     );
-    // Only the unused group 0 link to Nook Light counts.
-    expect(text(el)).toContain("1 link on this device is broken. See Other links.");
+    // The unused group 0 link to Nook Light, and buttons C and D, which
+    // Home Assistant isn't notified of.
+    expect(text(el)).toContain(
+      "3 links on this device need fixing. See Button C, Button D, Other links.",
+    );
     await select(el, 2);
     expect(el.shadowRoot!.querySelector(".unchecked")!.textContent).toBe(
       "Not checked: the other device's links aren't read yet",
@@ -313,7 +320,9 @@ describe("insteon-device-overview-page", () => {
     );
     // The keypad controls Nook Light on group 0, which it never sends.
     expect(text(el)).toContain("Unused: this device never sends group 0");
-    expect(text(el)).toContain("1 link on this device is broken. See Other links.");
+    expect(text(el)).toContain(
+      "3 links on this device need fixing. See Button C, Button D, Other links.",
+    );
   });
 
   it("still shows the links when the broken-links check fails", async () => {
@@ -416,6 +425,8 @@ describe("insteon-device-overview-page", () => {
     );
     expect(text(el)).toContain("Home Assistant has no control link to this device");
     expect(text(el)).toContain("Add default links");
+    // With the broken-links check failing, the missing links still count.
+    expect(text(el)).toContain("3 links on this device need fixing. See Button C, Button D.");
   });
 
   it("notes a button that never reaches home assistant", async () => {

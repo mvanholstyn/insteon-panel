@@ -63,6 +63,8 @@ import {
   modemAddress,
 } from "./registry-lookup";
 import { modemLinkNeeds, stateGroups } from "./reporting-groups";
+import type { ModemLinkGaps } from "../config/modem-links";
+import { modemLinkGaps } from "../config/modem-links";
 import { nextGroup } from "./roving";
 import { confirmDeleteDevice } from "./delete-device";
 
@@ -746,6 +748,14 @@ class InsteonDeviceOverviewPage extends LitElement {
     `;
   }
 
+  private _modemGaps(device: InsteonDevice): ModemLinkGaps {
+    const modem = this._modem();
+    if (!modem || device.cat === MODEM_CAT || this._paneState(device) !== "loaded" || !this._aldb) {
+      return { control: false, unreported: [] };
+    }
+    return modemLinkGaps(this._aldb, modemLinkNeeds(device), modem);
+  }
+
   // Counts the broken links on the whole device, so problems on other buttons
   // are not missed while one button is shown.
   private _renderBroken(
@@ -753,14 +763,14 @@ class InsteonDeviceOverviewPage extends LitElement {
     links: AttributedLinks,
     named = true,
   ): TemplateResult | typeof nothing {
-    if (!this._health) {
-      return nothing;
-    }
     const brokenIn = (rows: LinkRow[]) =>
-      rows.filter((row) => isBroken(this._health!.problem(row))).length;
+      this._health ? rows.filter((row) => isBroken(this._health!.problem(row))).length : 0;
     const names = this._buttonNames(device);
     const where: string[] = [];
-    let count = 0;
+    // Missing links with Home Assistant count too: the one that lets it
+    // control the device, and one per button it isn't notified of.
+    const gaps = this._modemGaps(device);
+    let count = gaps.control ? 1 : 0;
     let other = brokenIn(links.other);
     links.byButton.forEach((own, group) => {
       // Shown under Other links, as _renderSections does.
@@ -772,8 +782,9 @@ class InsteonDeviceOverviewPage extends LitElement {
         ...own.controls,
         ...own.controlledBy.filter((row) => !inert.includes(row)),
       ]);
-      count += broken;
-      if (broken && named) {
+      const unreported = gaps.unreported.includes(group);
+      count += broken + (unreported ? 1 : 0);
+      if ((broken || unreported) && named) {
         where.push(
           names[group] ?? this.insteon.localize("device.overview.button.group", { group }),
         );
