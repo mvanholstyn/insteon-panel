@@ -11,8 +11,13 @@
       "model": "Model",
       "area": "Area",
       "link_status": "Link database",
-      "broken_links": "Broken links",
+      "broken_links": "Link problems",
       "actions": "Actions"
+    },
+    "filter": {
+      "label": "Show",
+      "problems": "Devices with link problems",
+      "not_read": "Devices whose links aren't read"
     }
   },
   "scenes": {

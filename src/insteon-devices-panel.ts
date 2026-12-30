@@ -11,6 +11,7 @@ import type {
 } from "@ha/components/data-table/ha-data-table";
 import "@ha/components/ha-fab";
 import "@ha/components/ha-card";
+import "@ha/components/ha-filter-states";
 import "@ha/components/ha-button-menu";
 import "@ha/layouts/hass-tabs-subpage-data-table";
 import type { HomeAssistant, Route } from "@ha/types";
@@ -23,6 +24,7 @@ import { fetchBrokenLinks, fetchUnknownDevices } from "./data/config";
 import { brokenCounts } from "./device/link-health";
 import { MODEM_CAT, normalizeAddress } from "./device/registry-lookup";
 import { modemLinkNeeds } from "./device/reporting-groups";
+import { modemLinkGaps } from "./config/modem-links";
 import "./device/link-status-chip";
 import { navigate } from "@ha/common/navigate";
 import type { HASSDomEvent } from "@ha/common/dom/fire_event";
@@ -67,8 +69,12 @@ export class InsteonDevicesPanel extends LitElement {
 
   @state() private _linkStatus: Record<string, string> = {};
 
-  // Broken links per device address; undefined until checked, or if the check fails.
+  // Link problems per device address: broken and unused links, and missing
+  // links with Home Assistant. Undefined until checked, or if the check fails.
   @state() private _brokenLinks?: Record<string, number>;
+
+  // The filter pane's selection: "problems", "not_read".
+  @state() private _filter: string[] = [];
 
   private _areas: AreaRegistryEntry[] = [];
 
@@ -209,7 +215,24 @@ export class InsteonDevicesPanel extends LitElement {
           }
         }),
       );
-      return brokenCounts(broken, unknown, records, sends, modem);
+      const counts = brokenCounts(broken, unknown, records, sends, modem);
+      if (modem) {
+        this._devices.forEach(({ id, identifiers }) => {
+          const address = identifiers.find((ident) => ident[0] === "insteon")?.[1];
+          const device = devices.get(id);
+          // Only a device whose links are all read can be said to miss one.
+          if (!address || !records[address] || device?.aldb_status !== "loaded") {
+            return;
+          }
+          const gaps = modemLinkGaps(records[address], modemLinkNeeds(device), modem!);
+          const missing = (gaps.control ? 1 : 0) + gaps.unreported.length;
+          if (missing) {
+            const key = normalizeAddress(address);
+            counts[key] = (counts[key] ?? 0) + missing;
+          }
+        });
+      }
+      return counts;
     } catch (_err) {
       return undefined;
     }
@@ -334,7 +357,13 @@ export class InsteonDevicesPanel extends LitElement {
         .narrow=${this.narrow}
         .tabs=${insteonMainTabs}
         .route=${this.route}
-        .data=${this._insteonDevices(this._devices, this._linkStatus, this._brokenLinks)}
+        .data=${this._filtered(
+          this._insteonDevices(this._devices, this._linkStatus, this._brokenLinks),
+          this._filter,
+        )}
+        has-filters
+        .filters=${this._filter.length}
+        @clear-filter=${this._clearFilter}
         .columns=${this._columns()}
         @row-click=${this._handleRowClicked}
         clickable
@@ -342,6 +371,16 @@ export class InsteonDevicesPanel extends LitElement {
         .mainPage=${true}
         .hasFab=${true}
       >
+        <ha-filter-states
+          slot="filter-pane"
+          expanded
+          .hass=${this.hass}
+          .narrow=${this.narrow}
+          .label=${this.insteon.localize("devices.filter.label")}
+          .value=${this._filter}
+          .states=${this._filterStates()}
+          @data-table-filter-changed=${this._filterChanged}
+        ></ha-filter-states>
         <ha-fab
           slot="fab"
           .label=${this.insteon.localize("devices.add_device")}
@@ -352,6 +391,34 @@ export class InsteonDevicesPanel extends LitElement {
         </ha-fab>
       </hass-tabs-subpage-data-table>
     `;
+  }
+
+  private _filterStates = memoizeOne(() =>
+    ["problems", "not_read"].map((value) => ({
+      value,
+      label: this.insteon.localize("devices.filter." + value),
+    })),
+  );
+
+  // A device is shown if it matches any of the chosen filters.
+  private _filtered = memoizeOne((devices: DeviceRowData[], filter: string[]) =>
+    filter.length
+      ? devices.filter(
+          (device) =>
+            (filter.includes("problems") && Boolean(device.broken_links)) ||
+            (filter.includes("not_read") &&
+              device.aldb_status !== undefined &&
+              device.aldb_status !== "loaded"),
+        )
+      : devices,
+  );
+
+  private _filterChanged(ev: CustomEvent<{ value: string[] }>) {
+    this._filter = ev.detail.value ?? [];
+  }
+
+  private _clearFilter() {
+    this._filter = [];
   }
 
   private async _addDevice(): Promise<void> {

@@ -11,6 +11,7 @@ vi.mock("comlink", () => ({
 vi.mock("@ha/layouts/hass-tabs-subpage-data-table", () => ({}));
 vi.mock("@ha/components/ha-fab", () => ({}));
 vi.mock("@ha/components/ha-card", () => ({}));
+vi.mock("@ha/components/ha-filter-states", () => ({}));
 vi.mock("@ha/components/ha-button-menu", () => ({}));
 vi.mock("@ha/common/navigate", () => ({ navigate: vi.fn() }));
 vi.mock("@ha/dialogs/generic/show-dialog-box", () => ({ showAlertDialog: vi.fn() }));
@@ -420,6 +421,64 @@ describe("insteon-devices-panel broken links", () => {
     });
     await flush(el);
     expect(counts(el)).toEqual({ "1A.00.01": 1, "1A.00.02": 0, "1A.00.03": 1 });
+  });
+
+  it("counts missing links with Home Assistant once the device is read", async () => {
+    const modemRec = (over: object) => ({
+      target: "AA.BB.CC",
+      group: 1,
+      in_use: true,
+      dirty: false,
+      ...over,
+    });
+    statuses["dev-modem"] = "loaded";
+    const el = await mount(async (msg: any) => {
+      switch (msg.type) {
+        case "insteon/config/get_broken_links":
+        case "insteon/config/get_unknown_devices":
+          return [];
+        case "insteon/aldb/get":
+          // Lamp 1 has both links with the modem, Lamp 2 neither, Lamp 3 isn't read.
+          return msg.device_address === "1A.00.01"
+            ? [modemRec({ is_controller: true }), modemRec({ is_controller: false, group: 0 })]
+            : [];
+        default:
+          return msg.device_id === "dev-modem"
+            ? { aldb_status: "loaded", cat: 0x03, subcat: 0x15 }
+            : {
+                aldb_status: msg.device_id === "dev-3" ? "partial" : "loaded",
+                cat: 0x01,
+                subcat: 0x20,
+              };
+      }
+    });
+    registry.update([...entries, entry("dev-modem", "AA.BB.CC", "Modem")]);
+    await flush(el);
+    await vi.advanceTimersByTimeAsync(6000);
+    await flush(el);
+    expect(counts(el)).toMatchObject({ "1A.00.01": 0, "1A.00.02": 2, "1A.00.03": 0 });
+  });
+
+  it("shows only the devices with problems, or not read, when filtered", async () => {
+    statuses["dev-3"] = "partial";
+    const el = await mount(
+      backend(
+        [{ address: "1A.00.01", target: "1A.00.02", group: 1, status: "missing_responder" }],
+        [],
+      ),
+    );
+    await flush(el);
+    const shownNames = () => table(el).data.map((row: any) => row.address);
+    expect(shownNames()).toHaveLength(3);
+    el._filterChanged(new CustomEvent("x", { detail: { value: ["problems"] } }));
+    await flush(el);
+    expect(shownNames()).toEqual(["1A.00.01"]);
+    el._filterChanged(new CustomEvent("x", { detail: { value: ["problems", "not_read"] } }));
+    await flush(el);
+    expect(shownNames()).toEqual(["1A.00.01", "1A.00.03"]);
+    el._clearFilter();
+    await flush(el);
+    expect(shownNames()).toHaveLength(3);
   });
 
   it("leaves the column empty when the check fails", async () => {
