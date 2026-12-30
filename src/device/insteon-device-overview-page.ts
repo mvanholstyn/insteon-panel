@@ -48,7 +48,9 @@ import { fetchInsteonScenes } from "../data/scene";
 import { fetchBrokenLinks, fetchUnknownDevices } from "../data/config";
 import type { LinkHealth, LinkProblem } from "./link-health";
 import { isBroken, linkHealth } from "./link-health";
-import type { BrokenLinkAction } from "../config/broken-link-batch";
+import type { BrokenLinkAction, DeviceChanges, DeviceResult } from "../config/broken-link-batch";
+import { changeDevice, checkDevice } from "../config/broken-link-batch";
+import { planLinkDeletion } from "./delete-link";
 import { showBrokenLinksDialog } from "../config/show-dialog-broken-links";
 import { paneState } from "./pane-state";
 import type { AttributedLinks, ButtonLinks, LinkRow, RowDetail } from "./link-rows";
@@ -104,6 +106,9 @@ class InsteonDeviceOverviewPage extends LitElement {
   @state() private _scenes: InsteonScene[] = [];
 
   @state() private _health?: LinkHealth;
+
+  // The link being deleted, while its devices are written.
+  @state() private _deleting = false;
 
   private _unsubscribe?: Promise<() => Promise<void>>;
 
@@ -721,7 +726,8 @@ class InsteonDeviceOverviewPage extends LitElement {
     const loaded = this._paneState(device) === "loaded";
     const needs = modemLinkNeeds(device);
     return html`
-      ${state ?? nothing} ${this._renderPending(records)} ${this._renderBroken(device, links)}
+      ${state ?? nothing} ${this._renderPending(records)} ${this._renderDeleting()}
+      ${this._renderBroken(device, links)}
       ${loaded &&
       modem &&
       device.cat !== MODEM_CAT &&
@@ -752,6 +758,14 @@ class InsteonDeviceOverviewPage extends LitElement {
         : nothing}
       ${this._renderSections(links, own)}
     `;
+  }
+
+  private _renderDeleting(): TemplateResult | typeof nothing {
+    return this._deleting
+      ? html`<ha-alert alert-type="info">
+          ${this.insteon.localize("device.overview.pane.delete_link.running")}
+        </ha-alert>`
+      : nothing;
   }
 
   // Counts the broken links on the whole device, so problems on other buttons
@@ -896,10 +910,134 @@ class InsteonDeviceOverviewPage extends LitElement {
               >${this._renderProblem(problem, Boolean(detailText))}${detailText}</span
             >`
           : nothing}
-        ${this._renderFix(row, problem) ??
-        (path ? html`<ha-icon-next slot="end"></ha-icon-next>` : nothing)}
+        ${this._renderFix(row, problem) ?? this._renderRowMenu(row, Boolean(entry))}
+        ${path && !isBroken(problem) ? html`<ha-icon-next slot="end"></ha-icon-next>` : nothing}
       </ha-md-list-item>
     `;
+  }
+
+  // A menu on a link between two devices, to delete the whole link.
+  private _renderRowMenu(row: LinkRow, known: boolean): TemplateResult | typeof nothing {
+    if (row.isModem || row.pending || !known) {
+      return nothing;
+    }
+    const { localize } = this.insteon;
+    return html`
+      <ha-button-menu
+        slot="end"
+        corner="BOTTOM_END"
+        class="row-menu"
+        .disabled=${this._deleting}
+        @click=${(ev: Event) => ev.stopPropagation()}
+        @action=${() => this._deleteLink(row)}
+      >
+        <ha-icon-button
+          slot="trigger"
+          .label=${localize("device.overview.pane.delete_link.menu")}
+          .path=${mdiDotsVertical}
+        ></ha-icon-button>
+        <ha-list-item class="warning">
+          ${localize("device.overview.pane.delete_link.action")}
+        </ha-list-item>
+      </ha-button-menu>
+    `;
+  }
+
+  // Deletes both halves of a link, one device after the other, with the
+  // checks of the broken links dialog.
+  private async _deleteLink(row: LinkRow) {
+    const device = this._device;
+    if (!device || !this._aldb || this._deleting) {
+      return;
+    }
+    const { localize } = this.insteon;
+    const token = this.deviceId;
+    let otherRecords: ALDBRecord[];
+    try {
+      otherRecords = await fetchInsteonALDB(this.hass, row.target);
+    } catch (_err) {
+      showAlertDialog(this, {
+        text: localize("utils.broken_links.batch.result.unreadable"),
+      });
+      return;
+    }
+    const plan = planLinkDeletion({
+      own: { address: device.address, name: device.name, records: this._aldb },
+      other: { address: row.target, name: row.name, records: otherRecords },
+      group: row.group,
+      ownIsController: row.isController,
+      button: row.isController ? undefined : this._selectedGroup,
+    });
+    if (!plan.length) {
+      return;
+    }
+    const confirmed = await showConfirmationDialog(this, {
+      title: localize("device.overview.pane.delete_link.title"),
+      text: html`${localize("device.overview.pane.delete_link.text")}
+        <ul>
+          ${plan.map(
+            (changes) =>
+              html`<li>
+                ${changes.name}:
+                ${localize("utils.broken_links.batch.links", { count: changes.records.length })}
+              </li>`,
+          )}
+        </ul>`,
+      confirmText: localize("utils.broken_links.batch.delete.submit"),
+      dismissText: localize("common.no"),
+      warning: true,
+      destructive: true,
+    });
+    if (!confirmed) {
+      return;
+    }
+    this._deleting = true;
+    const results: [DeviceChanges, DeviceResult | undefined][] = [];
+    try {
+      const reasons = await Promise.all(plan.map((changes) => checkDevice(this.hass, changes)));
+      const skipped = plan.findIndex((_changes, index) => reasons[index]);
+      if (skipped >= 0) {
+        results.push([plan[skipped], { outcome: reasons[skipped]! }]);
+      } else {
+        for (const changes of plan) {
+          // eslint-disable-next-line no-await-in-loop
+          const result = await changeDevice(this.hass, changes);
+          results.push([changes, result]);
+          if (result.outcome !== "written") {
+            break;
+          }
+        }
+      }
+    } finally {
+      this._deleting = false;
+    }
+    if (this.deviceId !== token) {
+      return;
+    }
+    await this._fetchRecords(token);
+    showAlertDialog(this, {
+      title: localize("device.overview.pane.delete_link.result"),
+      text: html`<ul>
+        ${plan.map((changes) => {
+          const result = results.find(([done]) => done === changes)?.[1];
+          return html`<li>${changes.name}: ${this._deleteResultText(changes, result)}</li>`;
+        })}
+      </ul>`,
+    });
+  }
+
+  private _deleteResultText(changes: DeviceChanges, result?: DeviceResult): string {
+    const { localize } = this.insteon;
+    if (!result) {
+      return localize("utils.broken_links.batch.result.not_started");
+    }
+    if (result.outcome === "written") {
+      return localize("utils.broken_links.batch.result.delete", { count: result.written });
+    }
+    return localize("utils.broken_links.batch.result." + result.outcome, {
+      written: "written" in result ? result.written : 0,
+      total: changes.records.length,
+    });
   }
 
   // A menu on a broken row, to fix that one link.
@@ -1028,7 +1166,11 @@ class InsteonDeviceOverviewPage extends LitElement {
                     { group: row.group },
                   )}</span
                 >
-                ${this._renderFix(row, this._health?.problem(row)) ?? nothing}
+                ${this._renderFix(row, this._health?.problem(row)) ??
+                this._renderRowMenu(
+                  row,
+                  Boolean(insteonDeviceByAddress(this.hass.devices ?? {}, row.target)),
+                )}
               </ha-md-list-item>
             `,
           )}

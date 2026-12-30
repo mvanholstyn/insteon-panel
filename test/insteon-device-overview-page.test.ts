@@ -15,6 +15,13 @@ vi.mock("@ha/components/ha-spinner", () => ({}));
 vi.mock("@ha/resources/styles", () => ({ haStyle: [] }));
 vi.mock("@ha/common/navigate", () => ({ navigate: vi.fn() }));
 vi.mock("../src/config/show-dialog-broken-links", () => ({ showBrokenLinksDialog: vi.fn() }));
+vi.mock("../src/config/broken-link-batch", () => ({
+  checkDevice: vi.fn(async () => undefined),
+  changeDevice: vi.fn(async (_hass: unknown, changes: any) => ({
+    outcome: "written",
+    written: changes.records.length,
+  })),
+}));
 vi.mock("@ha/dialogs/generic/show-dialog-box", () => ({
   showAlertDialog: vi.fn(),
   showConfirmationDialog: vi.fn(async () => true),
@@ -25,6 +32,7 @@ import type { ALDBRecord } from "../src/data/device";
 import { navigate } from "@ha/common/navigate";
 import { showConfirmationDialog } from "@ha/dialogs/generic/show-dialog-box";
 import { showBrokenLinksDialog } from "../src/config/show-dialog-broken-links";
+import { changeDevice, checkDevice } from "../src/config/broken-link-batch";
 import "../src/device/insteon-device-overview-page";
 
 const MODEM = "70.8C.C4";
@@ -106,13 +114,13 @@ const records = [
   }),
 ];
 
-type Handlers = Record<string, () => Promise<unknown>>;
+type Handlers = Record<string, (msg?: any) => Promise<unknown>>;
 
 const makeHass = (handlers: Handlers) => ({
   devices,
   localize: (key: string) => key,
   callWS: vi.fn((msg: { type: string }) =>
-    (handlers[msg.type] ?? (() => Promise.reject(new Error("unexpected " + msg.type))))(),
+    (handlers[msg.type] ?? (() => Promise.reject(new Error("unexpected " + msg.type))))(msg),
   ),
   connection: { subscribeMessage: vi.fn(async () => async () => {}) },
 });
@@ -355,6 +363,62 @@ describe("insteon-device-overview-page", () => {
     expect(text(el)).toContain("Family Room Keypad OLD");
     expect(text(el)).not.toContain("broken");
     expect(el.shadowRoot!.querySelector(".problem")).toBeNull();
+  });
+
+  it("deletes both halves of a link from its row", async () => {
+    vi.mocked(changeDevice).mockClear();
+    const other = [
+      rec({ is_controller: true, group: 1, target: "60.7D.D6", mem_addr: 0x0ff7 }),
+      rec({ is_controller: true, group: 2, target: "60.7D.D6" }),
+    ];
+    const hass = makeHass(
+      defaults({
+        "insteon/aldb/get": async (msg) => (msg.device_address === "39.43.A8" ? other : records),
+        "insteon/config/get_broken_links": async () => [],
+        "insteon/config/get_unknown_devices": async () => [],
+      }),
+    );
+    const el = await mount(hass);
+    await select(el, 2);
+    const menu = el.shadowRoot!.querySelector("ha-button-menu.row-menu") as any;
+    expect(menu.textContent).toContain("Delete this link");
+    menu.dispatchEvent(new CustomEvent("action", { detail: { index: 0 } }));
+    await settle(el);
+
+    const changed = vi.mocked(changeDevice).mock.calls.map(([, changes]) => changes);
+    expect(changed.map((changes) => changes.address)).toEqual(["60.7D.D6", "39.43.A8"]);
+    // This keypad's responder for button B, then the old keypad's group 1 controller.
+    expect(changed[0].records).toEqual([
+      expect.objectContaining({ target: "39.43.A8", group: 1, data3: 2, in_use: false }),
+    ]);
+    expect(changed[1].records).toEqual([
+      expect.objectContaining({ mem_addr: 0x0ff7, is_controller: true, in_use: false }),
+    ]);
+  });
+
+  it("changes nothing when a device can't be changed now", async () => {
+    vi.mocked(changeDevice).mockClear();
+    vi.mocked(checkDevice).mockImplementation(async (_hass, changes: any) =>
+      changes.address === "39.43.A8" ? "battery" : undefined,
+    );
+    const hass = makeHass(
+      defaults({
+        "insteon/aldb/get": async (msg) =>
+          msg.device_address === "39.43.A8"
+            ? [rec({ is_controller: true, group: 1, target: "60.7D.D6" })]
+            : records,
+        "insteon/config/get_broken_links": async () => [],
+        "insteon/config/get_unknown_devices": async () => [],
+      }),
+    );
+    const el = await mount(hass);
+    await select(el, 2);
+    el.shadowRoot!.querySelector("ha-button-menu.row-menu")!.dispatchEvent(
+      new CustomEvent("action", { detail: { index: 0 } }),
+    );
+    await settle(el);
+    expect(changeDevice).not.toHaveBeenCalled();
+    vi.mocked(checkDevice).mockImplementation(async () => undefined);
   });
 
   it("navigates to the other device from a row", async () => {
