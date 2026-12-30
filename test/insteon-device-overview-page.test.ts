@@ -273,7 +273,8 @@ describe("insteon-device-overview-page", () => {
         ),
       ),
     );
-    expect(text(el)).toContain("1 link on this device is broken. See Other links.");
+    // This one, and the unused group 0 link to Nook Light.
+    expect(text(el)).toContain("2 links on this device are broken. See Other links.");
   });
 
   it("shows a link whose other device isn't read as unchecked, not broken", async () => {
@@ -293,9 +294,9 @@ describe("insteon-device-overview-page", () => {
         }),
       ),
     );
-    expect(text(el)).not.toContain("broken");
+    // Only the unused group 0 link to Nook Light counts.
+    expect(text(el)).toContain("1 link on this device is broken. See Other links.");
     await select(el, 2);
-    expect(el.shadowRoot!.querySelector(".problem")).toBeNull();
     expect(el.shadowRoot!.querySelector(".unchecked")!.textContent).toBe(
       "Not checked: the other device's links aren't read yet",
     );
@@ -312,7 +313,7 @@ describe("insteon-device-overview-page", () => {
     );
     // The keypad controls Nook Light on group 0, which it never sends.
     expect(text(el)).toContain("Unused: this device never sends group 0");
-    expect(text(el)).not.toContain("broken");
+    expect(text(el)).toContain("1 link on this device is broken. See Other links.");
   });
 
   it("still shows the links when the broken-links check fails", async () => {

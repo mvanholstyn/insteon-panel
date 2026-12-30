@@ -77,7 +77,7 @@ describe("linkHealth", () => {
     expect(health.problem(row({ group: 1 }))).toBeUndefined();
     expect(health.problem(row({ group: 5, isController: false }))).toBeUndefined();
     expect(health.problem(row({ group: 5, isModem: true }))).toBeUndefined();
-    expect(isBroken("unused")).toBe(false);
+    expect(isBroken("unused")).toBe(true);
   });
 
   it("prefers a broken or unknown link over unused, and needs the groups", () => {

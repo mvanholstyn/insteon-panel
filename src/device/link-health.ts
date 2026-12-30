@@ -55,6 +55,7 @@ export const linkHealth = (
   };
 };
 
-// Problems that need fixing; a partner that isn't read yet may be fine.
+// Problems that need fixing; a partner that isn't read yet may be fine. An
+// unused link does no harm, but it's still wrong.
 export const isBroken = (problem?: LinkProblem): boolean =>
-  problem === "one_sided" || problem === "unknown_device";
+  problem === "one_sided" || problem === "unknown_device" || problem === "unused";
