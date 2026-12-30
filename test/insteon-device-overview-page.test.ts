@@ -248,6 +248,34 @@ describe("insteon-device-overview-page", () => {
     expect(text(el)).toContain("Unknown device: not in Home Assistant");
   });
 
+  it("sends you to Other links for a broken link that isn't a button of the other device", async () => {
+    const aldb = [
+      ...records,
+      rec({ group: 9, target: "39.43.A8", target_name: "Family Room Keypad OLD", data3: 2 }),
+    ];
+    const el = await mount(
+      makeHass(
+        defaults(
+          {
+            "insteon/config/get_broken_links": async () => [
+              {
+                address: "60.7D.D6",
+                target: "39.43.A8",
+                group: 9,
+                is_controller: false,
+                status: "missing_controller",
+              },
+            ],
+            "insteon/config/get_unknown_devices": async () => [],
+          },
+          kp014,
+          aldb,
+        ),
+      ),
+    );
+    expect(text(el)).toContain("1 link on this device is broken. See Other links.");
+  });
+
   it("shows a link whose other device isn't read as unchecked, not broken", async () => {
     const el = await mount(
       makeHass(
