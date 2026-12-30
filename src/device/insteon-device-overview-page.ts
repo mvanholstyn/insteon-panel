@@ -904,7 +904,8 @@ class InsteonDeviceOverviewPage extends LitElement {
 
   // A menu on a broken row, to fix that one link.
   private _renderFix(row: LinkRow, problem?: LinkProblem): TemplateResult | undefined {
-    if (!isBroken(problem)) {
+    // Only these have fixes here; other problems may come with other menus.
+    if (problem !== "one_sided" && problem !== "unknown_device") {
       return undefined;
     }
     const { localize } = this.insteon;
