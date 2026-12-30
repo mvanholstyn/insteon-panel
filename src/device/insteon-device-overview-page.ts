@@ -179,34 +179,30 @@ class InsteonDeviceOverviewPage extends LitElement {
       this._aldbError = true;
       return;
     }
+    // Checked after the records are read, and shown with them, so the marks
+    // always belong to the records on the page.
+    const health = await this._fetchHealth(this._device.address);
     if (this.deviceId !== token) {
       return;
     }
     this._aldb = aldb;
-    await this._fetchHealth(token);
+    this._health = health;
   }
 
   // Which of this device's links are broken. Without it the page still
   // shows the links, just unmarked.
-  private async _fetchHealth(token = this.deviceId) {
-    const address = this._device?.address;
-    if (!address) {
-      return;
-    }
-    let health: LinkHealth | undefined;
+  private async _fetchHealth(address: string): Promise<LinkHealth | undefined> {
     try {
       const [broken, unknown] = await Promise.all([
         fetchBrokenLinks(this.hass),
         fetchUnknownDevices(this.hass),
       ]);
-      health = linkHealth(address, broken, unknown);
+      const device = this._device;
+      const sends = !device || device.cat === MODEM_CAT ? [] : modemLinkNeeds(device).controllers;
+      return linkHealth(address, broken, unknown, sends);
     } catch (_err) {
-      health = undefined;
+      return undefined;
     }
-    if (this.deviceId !== token) {
-      return;
-    }
-    this._health = health;
   }
 
   private async _fetchScenes(token = this.deviceId) {
@@ -765,8 +761,17 @@ class InsteonDeviceOverviewPage extends LitElement {
     const names = this._buttonNames(device);
     const where: string[] = [];
     let count = 0;
+    let other = brokenIn(links.other);
     links.byButton.forEach((own, group) => {
-      const broken = brokenIn([...own.controls, ...own.controlledBy]);
+      // Shown under Other links, as _renderSections does.
+      const inert = own.controlledBy.filter(
+        (row) => this._rowDetail(row, "controlled_by").detail.kind === "not_a_button",
+      );
+      other += brokenIn(inert);
+      const broken = brokenIn([
+        ...own.controls,
+        ...own.controlledBy.filter((row) => !inert.includes(row)),
+      ]);
       count += broken;
       if (broken && named) {
         where.push(
@@ -774,7 +779,6 @@ class InsteonDeviceOverviewPage extends LitElement {
         );
       }
     });
-    const other = brokenIn(links.other);
     count += other;
     if (other && named) {
       where.push(this.insteon.localize("device.overview.pane.other_links_short"));
@@ -794,12 +798,12 @@ class InsteonDeviceOverviewPage extends LitElement {
   }
 
   // The row's problem, if any, ahead of the rest of its supporting text.
-  private _renderProblem(problem: LinkProblem | undefined, more: boolean) {
+  private _renderProblem(problem: LinkProblem | undefined, more: boolean, group = 0) {
     if (!problem) {
       return nothing;
     }
     return html`<span class=${isBroken(problem) ? "problem" : "unchecked"}
-        >${this.insteon.localize("device.overview.pane.problem." + problem)}</span
+        >${this.insteon.localize("device.overview.pane.problem." + problem, { group })}</span
       >${more ? " · " : nothing}`;
   }
 
@@ -864,7 +868,7 @@ class InsteonDeviceOverviewPage extends LitElement {
         <span slot="headline">${name}</span>
         ${detailText || problem
           ? html`<span slot="supporting-text"
-              >${this._renderProblem(problem, Boolean(detailText))}${detailText}</span
+              >${this._renderProblem(problem, Boolean(detailText), row.group)}${detailText}</span
             >`
           : nothing}
         ${path ? html`<ha-icon-next slot="end"></ha-icon-next>` : nothing}
@@ -934,7 +938,7 @@ class InsteonDeviceOverviewPage extends LitElement {
                   )}
                 </span>
                 <span slot="supporting-text"
-                  >${this._renderProblem(this._health?.problem(row), true)}${localize(
+                  >${this._renderProblem(this._health?.problem(row), true, row.group)}${localize(
                     "device.overview.pane.not_a_button",
                     { group: row.group },
                   )}</span

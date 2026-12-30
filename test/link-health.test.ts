@@ -70,4 +70,20 @@ describe("linkHealth", () => {
     const health = linkHealth("11.11.11", [broken({})], ["22.22.22"]);
     expect(health.problem(row({ pending: true }))).toBeUndefined();
   });
+
+  it("marks a controller on a group the device never sends as unused", () => {
+    const health = linkHealth("11.11.11", [], [], [1]);
+    expect(health.problem(row({ group: 5 }))).toBe("unused");
+    expect(health.problem(row({ group: 1 }))).toBeUndefined();
+    expect(health.problem(row({ group: 5, isController: false }))).toBeUndefined();
+    expect(health.problem(row({ group: 5, isModem: true }))).toBeUndefined();
+    expect(isBroken("unused")).toBe(true);
+  });
+
+  it("prefers a broken or unknown link over unused, and needs the groups", () => {
+    const health = linkHealth("11.11.11", [broken({ group: 5 })], ["44.44.44"], [1]);
+    expect(health.problem(row({ group: 5 }))).toBe("one_sided");
+    expect(health.problem(row({ group: 5, target: "44.44.44" }))).toBe("unknown_device");
+    expect(linkHealth("11.11.11", [], []).problem(row({ group: 5 }))).toBeUndefined();
+  });
 });

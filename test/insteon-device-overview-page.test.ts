@@ -248,6 +248,35 @@ describe("insteon-device-overview-page", () => {
     expect(text(el)).toContain("Unknown device: not in Home Assistant");
   });
 
+  it("sends you to Other links for a broken link that isn't a button of the other device", async () => {
+    const aldb = [
+      ...records,
+      rec({ group: 9, target: "39.43.A8", target_name: "Family Room Keypad OLD", data3: 2 }),
+    ];
+    const el = await mount(
+      makeHass(
+        defaults(
+          {
+            "insteon/config/get_broken_links": async () => [
+              {
+                address: "60.7D.D6",
+                target: "39.43.A8",
+                group: 9,
+                is_controller: false,
+                status: "missing_controller",
+              },
+            ],
+            "insteon/config/get_unknown_devices": async () => [],
+          },
+          kp014,
+          aldb,
+        ),
+      ),
+    );
+    // This one, and the unused group 0 link to Nook Light.
+    expect(text(el)).toContain("2 links on this device are broken. See Other links.");
+  });
+
   it("shows a link whose other device isn't read as unchecked, not broken", async () => {
     const el = await mount(
       makeHass(
@@ -265,12 +294,26 @@ describe("insteon-device-overview-page", () => {
         }),
       ),
     );
-    expect(text(el)).not.toContain("broken");
+    // Only the unused group 0 link to Nook Light counts.
+    expect(text(el)).toContain("1 link on this device is broken. See Other links.");
     await select(el, 2);
-    expect(el.shadowRoot!.querySelector(".problem")).toBeNull();
     expect(el.shadowRoot!.querySelector(".unchecked")!.textContent).toBe(
       "Not checked: the other device's links aren't read yet",
     );
+  });
+
+  it("marks a controller on a group the device never sends as unused", async () => {
+    const el = await mount(
+      makeHass(
+        defaults({
+          "insteon/config/get_broken_links": async () => [],
+          "insteon/config/get_unknown_devices": async () => [],
+        }),
+      ),
+    );
+    // The keypad controls Nook Light on group 0, which it never sends.
+    expect(text(el)).toContain("Unused: this device never sends group 0");
+    expect(text(el)).toContain("1 link on this device is broken. See Other links.");
   });
 
   it("still shows the links when the broken-links check fails", async () => {
