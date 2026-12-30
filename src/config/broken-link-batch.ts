@@ -114,8 +114,16 @@ export const planChanges = (links: BrokenLink[], action: BrokenLinkAction): Devi
 const countStored = (records: ALDBRecord[], key: string): number =>
   records.filter((record) => record.in_use !== record.dirty && linkKey(record) === key).length;
 
+// A record in use that is already stored on the device has its data
+// changed in place; a new one has no memory address yet.
+export const isChangeInPlace = (change: ALDBRecord): boolean =>
+  change.in_use && change.mem_addr !== 0;
+
+const sameData = (a: ALDBRecord, b: ALDBRecord): boolean =>
+  a.data1 === b.data1 && a.data2 === b.data2 && a.data3 === b.data3;
+
 const stillApplies = (change: ALDBRecord, records: ALDBRecord[]): boolean =>
-  change.in_use
+  change.in_use && !isChangeInPlace(change)
     ? countStored(records, linkKey(change)) === 0
     : records.some(
         (record) =>
@@ -221,7 +229,8 @@ export const changeDevice = async (
   }
   try {
     for (const record of device.records) {
-      const change = record.in_use ? createALDBRecord : changeALDBRecord;
+      const change =
+        record.in_use && !isChangeInPlace(record) ? createALDBRecord : changeALDBRecord;
       // eslint-disable-next-line no-await-in-loop
       await change(hass, device.address, record);
     }
@@ -240,10 +249,22 @@ export const changeDevice = async (
       return { outcome: status === "loading" ? "still_loading" : "unconfirmed" };
     }
     const after = await fetchInsteonALDB(hass, device.address);
-    const keys = new Set(device.records.map(linkKey));
+    const keys = new Set(device.records.filter((record) => !isChangeInPlace(record)).map(linkKey));
+    const changed = device.records.filter(
+      (change) =>
+        isChangeInPlace(change) &&
+        after.some(
+          (record) =>
+            record.mem_addr === change.mem_addr &&
+            record.in_use &&
+            !record.dirty &&
+            linkKey(record) === linkKey(change) &&
+            sameData(record, change),
+        ),
+    ).length;
     const written = [...keys].reduce(
       (sum, key) => sum + Math.abs(countStored(after, key) - countStored(before, key)),
-      0,
+      changed,
     );
     if (written >= device.records.length) {
       return { outcome: "written", written };

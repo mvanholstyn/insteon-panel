@@ -251,6 +251,26 @@ describe("changing the links of a device", () => {
     expect(backend.devices[A].records.filter((record) => record.in_use).length).toBe(1);
   });
 
+  it("changes a stored record in place and confirms its new data", async () => {
+    backend.add(B, [rec({ is_controller: false, target: A, data1: 255 })]);
+    const changed = rec({ is_controller: false, target: A, data1: 128, dirty: true });
+    expect(await run({ address: B, name: "Lamp B", records: [changed] })).toEqual({
+      outcome: "written",
+      written: 1,
+    });
+    expect(backend.writes).toEqual([`aldb/change ${B}`, `aldb/write ${B}`]);
+    expect(backend.devices[B].records).toEqual([expect.objectContaining({ data1: 128 })]);
+  });
+
+  it("reports a change in place the device did not take", async () => {
+    backend.add(B, [rec({ is_controller: false, target: A, data1: 255 })], { accepts: 0 });
+    const changed = rec({ is_controller: false, target: A, data1: 128, dirty: true });
+    expect(await run({ address: B, name: "Lamp B", records: [changed] })).toEqual({
+      outcome: "failed",
+      written: 0,
+    });
+  });
+
   it("reports a write the device did not accept, although the command succeeded", async () => {
     backend.add(B, [], { accepts: 1 });
     const [device] = planChanges([link(A, B), link(C, B)], "create");
