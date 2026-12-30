@@ -11,6 +11,7 @@
       "model": "Model",
       "area": "Area",
       "link_status": "Link database",
+      "broken_links": "Broken links",
       "actions": "Actions"
     }
   },

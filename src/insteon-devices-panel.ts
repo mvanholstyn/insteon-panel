@@ -17,7 +17,11 @@ import type { HomeAssistant, Route } from "@ha/types";
 import type { DeviceRegistryEntry } from "@ha/data/device_registry";
 import { subscribeDeviceRegistry } from "@ha/data/device_registry";
 import type { Insteon } from "./data/insteon";
-import { fetchInsteonDevice, subscribeAllAldbStatus } from "./data/device";
+import type { ALDBRecord } from "./data/device";
+import { fetchInsteonALDB, fetchInsteonDevice, subscribeAllAldbStatus } from "./data/device";
+import { fetchBrokenLinks, fetchUnknownDevices } from "./data/config";
+import { brokenCounts } from "./device/link-health";
+import { normalizeAddress } from "./device/registry-lookup";
 import "./device/link-status-chip";
 import { navigate } from "@ha/common/navigate";
 import type { HASSDomEvent } from "@ha/common/dom/fire_event";
@@ -40,6 +44,7 @@ interface DeviceRowData extends DataTableRowData {
   aldb_status?: string;
   link_status?: string;
   link_status_order?: number;
+  broken_links?: number;
 }
 
 const LINK_STATUS_REFRESH_MS = 5000;
@@ -60,6 +65,9 @@ export class InsteonDevicesPanel extends LitElement {
   @property({ type: Array }) private _devices: DeviceRegistryEntry[] = [];
 
   @state() private _linkStatus: Record<string, string> = {};
+
+  // Broken links per device address; undefined until checked, or if the check fails.
+  @state() private _brokenLinks?: Record<string, number>;
 
   private _areas: AreaRegistryEntry[] = [];
 
@@ -158,10 +166,35 @@ export class InsteonDevicesPanel extends LitElement {
         }
       }),
     );
+    const broken = await this._fetchBrokenCounts();
     if (this.isConnected) {
       this._linkStatus = Object.fromEntries(statuses);
+      this._brokenLinks = broken;
     }
   }, LINK_STATUS_REFRESH_MS);
+
+  private async _fetchBrokenCounts(): Promise<Record<string, number> | undefined> {
+    try {
+      const [broken, unknown] = await Promise.all([
+        fetchBrokenLinks(this.hass),
+        fetchUnknownDevices(this.hass),
+      ]);
+      const records: Record<string, ALDBRecord[]> = {};
+      if (unknown.length) {
+        await Promise.all(
+          this._devices.map(async (device) => {
+            const address = device.identifiers.find((ident) => ident[0] === "insteon")?.[1];
+            if (address && !address.startsWith("X10")) {
+              records[address] = await fetchInsteonALDB(this.hass, address);
+            }
+          }),
+        );
+      }
+      return brokenCounts(broken, unknown, records);
+    } catch (_err) {
+      return undefined;
+    }
+  }
 
   private _columns = memoizeOne(
     (): DataTableColumnContainer => ({
@@ -219,11 +252,27 @@ export class InsteonDevicesPanel extends LitElement {
         direction: "asc",
         showNarrow: true,
       },
+      broken_links: {
+        title: this.insteon.localize("devices.fields.broken_links"),
+        template: (device: DeviceRowData) =>
+          device.broken_links
+            ? // The data table renders cells in its own shadow root.
+              html`<span style="color: var(--error-color)">${device.broken_links}</span>`
+            : nothing,
+        minWidth: "110px",
+        sortable: true,
+        direction: "desc",
+        showNarrow: true,
+      },
     }),
   );
 
   private _insteonDevices = memoizeOne(
-    (devices: DeviceRegistryEntry[], linkStatus: Record<string, string>) => {
+    (
+      devices: DeviceRegistryEntry[],
+      linkStatus: Record<string, string>,
+      brokenLinks?: Record<string, number>,
+    ) => {
       const areaLookup: { [areaId: string]: AreaRegistryEntry } = {};
       for (const area of this._areas) {
         areaLookup[area.area_id] = area;
@@ -248,6 +297,10 @@ export class InsteonDevicesPanel extends LitElement {
           aldb_status: aldbStatus,
           link_status: aldbStatus && this.insteon.localize("aldb.status." + aldbStatus),
           link_status_order: aldbStatus ? LINK_STATUS_ORDER.indexOf(aldbStatus) : undefined,
+          broken_links:
+            brokenLinks && address && !address.startsWith("X10")
+              ? (brokenLinks[normalizeAddress(address)] ?? 0)
+              : undefined,
         };
         return deviceRowdata;
       });
@@ -262,7 +315,7 @@ export class InsteonDevicesPanel extends LitElement {
         .narrow=${this.narrow}
         .tabs=${insteonMainTabs}
         .route=${this.route}
-        .data=${this._insteonDevices(this._devices, this._linkStatus)}
+        .data=${this._insteonDevices(this._devices, this._linkStatus, this._brokenLinks)}
         .columns=${this._columns()}
         @row-click=${this._handleRowClicked}
         clickable

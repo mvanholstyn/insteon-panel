@@ -99,6 +99,10 @@ const setStatus = (el: any, id: string, status: string) => {
   }
 };
 
+// Reads of a device's status, leaving out the broken-links check.
+const deviceReads = (el: any) =>
+  el.hass.callWS.mock.calls.filter(([msg]: any[]) => msg.type === "insteon/device/get").length;
+
 const table = (el: any) => el.shadowRoot.querySelector("hass-tabs-subpage-data-table");
 const shown = (el: any) =>
   Object.fromEntries(table(el).data.map((row: any) => [row.address, row.link_status]));
@@ -227,14 +231,14 @@ describe("insteon-devices-panel link status", () => {
   it("reads all devices at most once per interval while databases load", async () => {
     const el = await mount();
     await flush(el);
-    expect(el.hass.callWS).toHaveBeenCalledTimes(3);
+    expect(deviceReads(el)).toBe(3);
     statuses["dev-2"] = "loaded";
     for (let i = 0; i < 20; i += 1) {
       el.notify({ type: "status", is_loading: true });
     }
     await vi.advanceTimersByTimeAsync(5000);
     await el.updateComplete;
-    expect(el.hass.callWS).toHaveBeenCalledTimes(6);
+    expect(deviceReads(el)).toBe(6);
     expect(shown(el)["1A.00.02"]).toBe("Loaded");
   });
 
@@ -244,7 +248,7 @@ describe("insteon-devices-panel link status", () => {
     registry.update([...entries]);
     registry.update(entries.slice(1));
     await vi.advanceTimersByTimeAsync(20000);
-    expect(el.hass.callWS).toHaveBeenCalledTimes(3);
+    expect(deviceReads(el)).toBe(3);
     expect(el.hass.connection.subscribeMessage).toHaveBeenCalledTimes(1);
   });
 
@@ -260,9 +264,9 @@ describe("insteon-devices-panel link status", () => {
     await vi.advanceTimersByTimeAsync(5000);
     await el.updateComplete;
     expect(shown(el)["1A.00.04"]).toBe("Loading");
-    const calls = el.hass.callWS.mock.calls.length;
+    const calls = deviceReads(el);
     await vi.advanceTimersByTimeAsync(60000);
-    expect(el.hass.callWS).toHaveBeenCalledTimes(calls);
+    expect(deviceReads(el)).toBe(calls);
     setStatus(el, "dev-4", "loaded");
     await vi.advanceTimersByTimeAsync(5000);
     await el.updateComplete;
@@ -297,7 +301,82 @@ describe("insteon-devices-panel link status", () => {
     el.notify({ type: "unsubscribed" });
     await vi.advanceTimersByTimeAsync(20000);
     expect(el.unsub).toHaveBeenCalledTimes(1);
-    expect(el.hass.callWS).toHaveBeenCalledTimes(3);
+    expect(deviceReads(el)).toBe(3);
     expect(el.hass.connection.subscribeMessage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("insteon-devices-panel broken links", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    statuses = { "dev-1": "loaded", "dev-2": "loaded", "dev-3": "loaded" };
+  });
+
+  afterEach(() => {
+    mounted?.remove();
+    vi.useRealTimers();
+  });
+
+  const counts = (el: any) =>
+    Object.fromEntries(table(el).data.map((row: any) => [row.address, row.broken_links]));
+
+  const backend =
+    (broken: object[], unknown: string[], aldb: Record<string, object[]> = {}) =>
+    async (msg: any) => {
+      switch (msg.type) {
+        case "insteon/config/get_broken_links":
+          return broken;
+        case "insteon/config/get_unknown_devices":
+          return unknown;
+        case "insteon/aldb/get":
+          return aldb[msg.device_address] ?? [];
+        default:
+          return { aldb_status: statuses[msg.device_id] };
+      }
+    };
+
+  it("counts each device's one-sided links, not ones it can't check yet", async () => {
+    const el = await mount(
+      backend(
+        [
+          { address: "1A.00.01", status: "missing_responder" },
+          { address: "1A.00.01", status: "missing_controller" },
+          { address: "1A.00.02", status: "target_db_not_loaded" },
+        ],
+        [],
+      ),
+    );
+    await flush(el);
+    expect(counts(el)).toEqual({ "1A.00.01": 2, "1A.00.02": 0, "1A.00.03": 0 });
+    expect(el.hass.callWS).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: "insteon/aldb/get" }),
+    );
+  });
+
+  it("counts links to unknown devices from each device's records", async () => {
+    const rec = (target: string, over: object = {}) => ({
+      target,
+      in_use: true,
+      dirty: false,
+      ...over,
+    });
+    const el = await mount(
+      backend([], ["99.99.01"], {
+        "1A.00.02": [rec("99.99.01"), rec("1A.00.01"), rec("99.99.01", { in_use: false })],
+        "1A.00.03": [rec("99.99.01", { dirty: true })],
+      }),
+    );
+    await flush(el);
+    expect(counts(el)).toEqual({ "1A.00.01": 0, "1A.00.02": 1, "1A.00.03": 0 });
+  });
+
+  it("leaves the column empty when the check fails", async () => {
+    const el = await mount();
+    await flush(el);
+    expect(counts(el)).toEqual({
+      "1A.00.01": undefined,
+      "1A.00.02": undefined,
+      "1A.00.03": undefined,
+    });
   });
 });

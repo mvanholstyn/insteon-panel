@@ -1,4 +1,5 @@
 import type { BrokenLink } from "../data/config";
+import type { ALDBRecord } from "../data/device";
 import type { LinkRow } from "./link-rows";
 import { normalizeAddress } from "./registry-lookup";
 
@@ -47,3 +48,28 @@ export const linkHealth = (
 // Problems that need fixing; a partner that isn't read yet may be fine.
 export const isBroken = (problem?: LinkProblem): boolean =>
   problem === "one_sided" || problem === "unknown_device";
+
+// How many of each device's links are broken, by address. Links to unknown
+// devices are found in each device's records, which are only fetched when
+// there are unknown devices.
+export const brokenCounts = (
+  broken: BrokenLink[],
+  unknownDevices: string[],
+  recordsByAddress: Record<string, ALDBRecord[]> = {},
+): Record<string, number> => {
+  const counts: Record<string, number> = {};
+  const add = (address: string) => {
+    const own = normalizeAddress(address);
+    counts[own] = (counts[own] ?? 0) + 1;
+  };
+  broken
+    .filter((link) => link.status !== "target_db_not_loaded")
+    .forEach((link) => add(link.address));
+  const unknown = new Set(unknownDevices.map(normalizeAddress));
+  Object.entries(recordsByAddress).forEach(([address, records]) => {
+    records
+      .filter((rec) => rec.in_use && !rec.dirty && unknown.has(normalizeAddress(rec.target)))
+      .forEach(() => add(address));
+  });
+  return counts;
+};
