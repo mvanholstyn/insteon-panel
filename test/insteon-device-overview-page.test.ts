@@ -301,6 +301,20 @@ describe("insteon-device-overview-page", () => {
     );
   });
 
+  it("marks a controller on a group the device never sends as unused", async () => {
+    const el = await mount(
+      makeHass(
+        defaults({
+          "insteon/config/get_broken_links": async () => [],
+          "insteon/config/get_unknown_devices": async () => [],
+        }),
+      ),
+    );
+    // The keypad controls Nook Light on group 0, which it never sends.
+    expect(text(el)).toContain("Unused: this device never sends group 0");
+    expect(text(el)).not.toContain("broken");
+  });
+
   it("still shows the links when the broken-links check fails", async () => {
     const el = await mount(makeHass(defaults()));
     await select(el, 2);

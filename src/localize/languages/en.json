@@ -287,7 +287,8 @@
         "problem": {
           "one_sided": "One-sided: the other device has no matching record",
           "unknown_device": "Unknown device: not in Home Assistant",
-          "partner_not_read": "Not checked: the other device's links aren't read yet"
+          "partner_not_read": "Not checked: the other device's links aren't read yet",
+          "unused": "Unused: this device never sends group {group}"
         }
       },
       "button": {

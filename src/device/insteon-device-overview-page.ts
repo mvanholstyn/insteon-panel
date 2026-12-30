@@ -197,7 +197,9 @@ class InsteonDeviceOverviewPage extends LitElement {
         fetchBrokenLinks(this.hass),
         fetchUnknownDevices(this.hass),
       ]);
-      return linkHealth(address, broken, unknown);
+      const device = this._device;
+      const sends = !device || device.cat === MODEM_CAT ? [] : modemLinkNeeds(device).controllers;
+      return linkHealth(address, broken, unknown, sends);
     } catch (_err) {
       return undefined;
     }
@@ -796,12 +798,12 @@ class InsteonDeviceOverviewPage extends LitElement {
   }
 
   // The row's problem, if any, ahead of the rest of its supporting text.
-  private _renderProblem(problem: LinkProblem | undefined, more: boolean) {
+  private _renderProblem(problem: LinkProblem | undefined, more: boolean, group = 0) {
     if (!problem) {
       return nothing;
     }
     return html`<span class=${isBroken(problem) ? "problem" : "unchecked"}
-        >${this.insteon.localize("device.overview.pane.problem." + problem)}</span
+        >${this.insteon.localize("device.overview.pane.problem." + problem, { group })}</span
       >${more ? " · " : nothing}`;
   }
 
@@ -866,7 +868,7 @@ class InsteonDeviceOverviewPage extends LitElement {
         <span slot="headline">${name}</span>
         ${detailText || problem
           ? html`<span slot="supporting-text"
-              >${this._renderProblem(problem, Boolean(detailText))}${detailText}</span
+              >${this._renderProblem(problem, Boolean(detailText), row.group)}${detailText}</span
             >`
           : nothing}
         ${path ? html`<ha-icon-next slot="end"></ha-icon-next>` : nothing}
@@ -936,7 +938,7 @@ class InsteonDeviceOverviewPage extends LitElement {
                   )}
                 </span>
                 <span slot="supporting-text"
-                  >${this._renderProblem(this._health?.problem(row), true)}${localize(
+                  >${this._renderProblem(this._health?.problem(row), true, row.group)}${localize(
                     "device.overview.pane.not_a_button",
                     { group: row.group },
                   )}</span

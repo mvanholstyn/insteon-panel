@@ -3,7 +3,9 @@ import type { LinkRow } from "./link-rows";
 import { normalizeAddress } from "./registry-lookup";
 
 // Why a link on a device's page can't work, from the broken-links check.
-export type LinkProblem = "one_sided" | "partner_not_read" | "unknown_device";
+// An unused record is a controller on a group the device never sends, so it
+// does nothing even if the other device has its half.
+export type LinkProblem = "one_sided" | "partner_not_read" | "unknown_device" | "unused";
 
 export interface LinkHealth {
   problem: (row: LinkRow) => LinkProblem | undefined;
@@ -18,6 +20,8 @@ export const linkHealth = (
   address: string,
   broken: BrokenLink[],
   unknownDevices: string[],
+  // The groups this device sends on; empty when not known.
+  sends: number[] = [],
 ): LinkHealth => {
   const own = normalizeAddress(address);
   const problems = new Map<string, LinkProblem>();
@@ -39,7 +43,14 @@ export const linkHealth = (
       if (unknown.has(normalizeAddress(row.target))) {
         return "unknown_device";
       }
-      return problems.get(key(row.target, row.group, row.isController));
+      const problem = problems.get(key(row.target, row.group, row.isController));
+      if (problem) {
+        return problem;
+      }
+      if (row.isController && !row.isModem && sends.length && !sends.includes(row.group)) {
+        return "unused";
+      }
+      return undefined;
     },
   };
 };
