@@ -44,6 +44,9 @@ import {
 } from "../data/device";
 import type { InsteonScene } from "../data/scene";
 import { fetchInsteonScenes } from "../data/scene";
+import { fetchBrokenLinks, fetchUnknownDevices } from "../data/config";
+import type { LinkHealth, LinkProblem } from "./link-health";
+import { isBroken, linkHealth } from "./link-health";
 import { paneState } from "./pane-state";
 import type { AttributedLinks, ButtonLinks, LinkRow, RowDetail } from "./link-rows";
 import {
@@ -96,6 +99,8 @@ class InsteonDeviceOverviewPage extends LitElement {
 
   @state() private _scenes: InsteonScene[] = [];
 
+  @state() private _health?: LinkHealth;
+
   private _unsubscribe?: Promise<() => Promise<void>>;
 
   private _watchTimeout?: number;
@@ -130,6 +135,7 @@ class InsteonDeviceOverviewPage extends LitElement {
     this._aldbError = false;
     this._aldbLoading = false;
     this._loadGroup = undefined;
+    this._health = undefined;
     this._stopWatching();
     let device: InsteonDevice;
     try {
@@ -177,6 +183,30 @@ class InsteonDeviceOverviewPage extends LitElement {
       return;
     }
     this._aldb = aldb;
+    await this._fetchHealth(token);
+  }
+
+  // Which of this device's links are broken. Without it the page still
+  // shows the links, just unmarked.
+  private async _fetchHealth(token = this.deviceId) {
+    const address = this._device?.address;
+    if (!address) {
+      return;
+    }
+    let health: LinkHealth | undefined;
+    try {
+      const [broken, unknown] = await Promise.all([
+        fetchBrokenLinks(this.hass),
+        fetchUnknownDevices(this.hass),
+      ]);
+      health = linkHealth(address, broken, unknown);
+    } catch (_err) {
+      health = undefined;
+    }
+    if (this.deviceId !== token) {
+      return;
+    }
+    this._health = health;
   }
 
   private async _fetchScenes(token = this.deviceId) {
@@ -687,7 +717,7 @@ class InsteonDeviceOverviewPage extends LitElement {
     const loaded = this._paneState(device) === "loaded";
     const needs = modemLinkNeeds(device);
     return html`
-      ${state ?? nothing} ${this._renderPending(records)}
+      ${state ?? nothing} ${this._renderPending(records)} ${this._renderBroken(device, links)}
       ${loaded &&
       modem &&
       device.cat !== MODEM_CAT &&
@@ -718,6 +748,59 @@ class InsteonDeviceOverviewPage extends LitElement {
         : nothing}
       ${this._renderSections(links, own)}
     `;
+  }
+
+  // Counts the broken links on the whole device, so problems on other buttons
+  // are not missed while one button is shown.
+  private _renderBroken(
+    device: InsteonDevice,
+    links: AttributedLinks,
+    named = true,
+  ): TemplateResult | typeof nothing {
+    if (!this._health) {
+      return nothing;
+    }
+    const brokenIn = (rows: LinkRow[]) =>
+      rows.filter((row) => isBroken(this._health!.problem(row))).length;
+    const names = this._buttonNames(device);
+    const where: string[] = [];
+    let count = 0;
+    links.byButton.forEach((own, group) => {
+      const broken = brokenIn([...own.controls, ...own.controlledBy]);
+      count += broken;
+      if (broken && named) {
+        where.push(
+          names[group] ?? this.insteon.localize("device.overview.button.group", { group }),
+        );
+      }
+    });
+    const other = brokenIn(links.other);
+    count += other;
+    if (other && named) {
+      where.push(this.insteon.localize("device.overview.pane.other_links_short"));
+    }
+    if (count === 0) {
+      return nothing;
+    }
+    const { localize } = this.insteon;
+    return html`
+      <ha-alert alert-type="warning">
+        ${localize("device.overview.pane.broken_links", { count })}
+        ${where.length
+          ? localize("device.overview.pane.broken_links_where", { where: where.join(", ") })
+          : nothing}
+      </ha-alert>
+    `;
+  }
+
+  // The row's problem, if any, ahead of the rest of its supporting text.
+  private _renderProblem(problem: LinkProblem | undefined, more: boolean) {
+    if (!problem) {
+      return nothing;
+    }
+    return html`<span class=${isBroken(problem) ? "problem" : "unchecked"}
+        >${this.insteon.localize("device.overview.pane.problem." + problem)}</span
+      >${more ? " · " : nothing}`;
   }
 
   private _renderSections(links: AttributedLinks, own: ButtonLinks): TemplateResult {
@@ -766,6 +849,7 @@ class InsteonDeviceOverviewPage extends LitElement {
     const name = row.isModem
       ? this.insteon.localize("device.overview.pane.home_assistant")
       : row.name;
+    const problem = this._health?.problem(row);
     const detailText = [
       row.pending ? this.insteon.localize("device.overview.pane.pending_row") : undefined,
       this._detailText(detail),
@@ -778,7 +862,11 @@ class InsteonDeviceOverviewPage extends LitElement {
         @click=${path ? () => navigate(path) : undefined}
       >
         <span slot="headline">${name}</span>
-        ${detailText ? html`<span slot="supporting-text">${detailText}</span>` : nothing}
+        ${detailText || problem
+          ? html`<span slot="supporting-text"
+              >${this._renderProblem(problem, Boolean(detailText))}${detailText}</span
+            >`
+          : nothing}
         ${path ? html`<ha-icon-next slot="end"></ha-icon-next>` : nothing}
       </ha-md-list-item>
     `;
@@ -845,9 +933,12 @@ class InsteonDeviceOverviewPage extends LitElement {
                     },
                   )}
                 </span>
-                <span slot="supporting-text">
-                  ${localize("device.overview.pane.not_a_button", { group: row.group })}
-                </span>
+                <span slot="supporting-text"
+                  >${this._renderProblem(this._health?.problem(row), true)}${localize(
+                    "device.overview.pane.not_a_button",
+                    { group: row.group },
+                  )}</span
+                >
               </ha-md-list-item>
             `,
           )}
@@ -878,7 +969,8 @@ class InsteonDeviceOverviewPage extends LitElement {
     const own = links.byButton.get(1)!;
     return html`
       <div class="pane">
-        ${state ?? nothing} ${this._renderPending(records)} ${this._renderSections(links, own)}
+        ${state ?? nothing} ${this._renderPending(records)}
+        ${this._renderBroken(device, links, false)} ${this._renderSections(links, own)}
       </div>
     `;
   }
@@ -1015,6 +1107,14 @@ class InsteonDeviceOverviewPage extends LitElement {
         .empty {
           font-size: 13px;
           color: var(--secondary-text-color);
+        }
+
+        .problem {
+          color: var(--error-color);
+        }
+
+        .unchecked {
+          font-style: italic;
         }
 
         .state {

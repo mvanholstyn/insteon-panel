@@ -280,7 +280,15 @@
         "ha_no_control_link": "Home Assistant has no control link to this device",
         "button_not_notified": "Home Assistant is not notified when this button is used",
         "pending": "Some of these links have not been written to the device yet. Write or undo them from the All-Link Database tab.",
-        "pending_row": "Not written yet"
+        "pending_row": "Not written yet",
+        "other_links_short": "Other links",
+        "broken_links": "{count, plural, one {# link on this device is broken} other {# links on this device are broken}}.",
+        "broken_links_where": "See {where}.",
+        "problem": {
+          "one_sided": "One-sided: the other device has no matching record",
+          "unknown_device": "Unknown device: not in Home Assistant",
+          "partner_not_read": "Not checked: the other device's links aren't read yet"
+        }
       },
       "button": {
         "named": "Button {label}",

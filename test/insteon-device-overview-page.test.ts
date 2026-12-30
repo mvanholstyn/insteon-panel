@@ -216,6 +216,71 @@ describe("insteon-device-overview-page", () => {
     expect(items.some((item) => item.getAttribute("type") === "button")).toBe(true);
   });
 
+  it("marks broken links and says which buttons have them", async () => {
+    const el = await mount(
+      makeHass(
+        defaults({
+          "insteon/config/get_broken_links": async () => [
+            {
+              address: "60.7D.D6",
+              target: "39.43.A8",
+              group: 1,
+              is_controller: false,
+              status: "missing_controller",
+            },
+            {
+              address: "11.22.33",
+              target: "60.7D.D6",
+              group: 1,
+              is_controller: true,
+              status: "missing_responder",
+            },
+          ],
+          "insteon/config/get_unknown_devices": async () => ["60.79.C2"],
+        }),
+      ),
+    );
+    expect(text(el)).toContain("2 links on this device are broken. See Button B, Other links.");
+    expect(text(el)).not.toContain("One-sided");
+    await select(el, 2);
+    const problem = el.shadowRoot!.querySelector(".problem")!;
+    expect(problem.textContent).toBe("One-sided: the other device has no matching record");
+    expect(text(el)).toContain("Unknown device: not in Home Assistant");
+  });
+
+  it("shows a link whose other device isn't read as unchecked, not broken", async () => {
+    const el = await mount(
+      makeHass(
+        defaults({
+          "insteon/config/get_broken_links": async () => [
+            {
+              address: "60.7D.D6",
+              target: "39.43.A8",
+              group: 1,
+              is_controller: false,
+              status: "target_db_not_loaded",
+            },
+          ],
+          "insteon/config/get_unknown_devices": async () => [],
+        }),
+      ),
+    );
+    expect(text(el)).not.toContain("broken");
+    await select(el, 2);
+    expect(el.shadowRoot!.querySelector(".problem")).toBeNull();
+    expect(el.shadowRoot!.querySelector(".unchecked")!.textContent).toBe(
+      "Not checked: the other device's links aren't read yet",
+    );
+  });
+
+  it("still shows the links when the broken-links check fails", async () => {
+    const el = await mount(makeHass(defaults()));
+    await select(el, 2);
+    expect(text(el)).toContain("Family Room Keypad OLD");
+    expect(text(el)).not.toContain("broken");
+    expect(el.shadowRoot!.querySelector(".problem")).toBeNull();
+  });
+
   it("navigates to the other device from a row", async () => {
     const el = await mount(makeHass(defaults()));
     await select(el, 2);
