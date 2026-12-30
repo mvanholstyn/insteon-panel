@@ -48,8 +48,9 @@ import { fetchInsteonScenes } from "../data/scene";
 import { fetchBrokenLinks, fetchUnknownDevices } from "../data/config";
 import type { LinkHealth, LinkProblem } from "./link-health";
 import { isBroken, linkHealth } from "./link-health";
-import type { BrokenLinkAction, DeviceChanges, DeviceResult } from "../config/broken-link-batch";
-import { changeDevice, checkDevice } from "../config/broken-link-batch";
+import type { BrokenLinkAction } from "../config/broken-link-batch";
+import type { RunResults } from "./run-link-changes";
+import { runLinkChanges, runResultText } from "./run-link-changes";
 import { planLinkDeletion } from "./delete-link";
 import { showBrokenLinksDialog } from "../config/show-dialog-broken-links";
 import { paneState } from "./pane-state";
@@ -993,22 +994,9 @@ class InsteonDeviceOverviewPage extends LitElement {
       return;
     }
     this._deleting = true;
-    const results: [DeviceChanges, DeviceResult | undefined][] = [];
+    let results: RunResults;
     try {
-      const reasons = await Promise.all(plan.map((changes) => checkDevice(this.hass, changes)));
-      const skipped = plan.findIndex((_changes, index) => reasons[index]);
-      if (skipped >= 0) {
-        results.push([plan[skipped], { outcome: reasons[skipped]! }]);
-      } else {
-        for (const changes of plan) {
-          // eslint-disable-next-line no-await-in-loop
-          const result = await changeDevice(this.hass, changes);
-          results.push([changes, result]);
-          if (result.outcome !== "written") {
-            break;
-          }
-        }
-      }
+      results = await runLinkChanges(this.hass, plan);
     } finally {
       this._deleting = false;
     }
@@ -1020,24 +1008,12 @@ class InsteonDeviceOverviewPage extends LitElement {
       title: localize("device.overview.pane.delete_link.result"),
       text: html`<ul>
         ${plan.map((changes) => {
-          const result = results.find(([done]) => done === changes)?.[1];
-          return html`<li>${changes.name}: ${this._deleteResultText(changes, result)}</li>`;
+          const result = results.get(changes);
+          return html`<li>
+            ${changes.name}: ${runResultText(localize, changes, result, "delete")}
+          </li>`;
         })}
       </ul>`,
-    });
-  }
-
-  private _deleteResultText(changes: DeviceChanges, result?: DeviceResult): string {
-    const { localize } = this.insteon;
-    if (!result) {
-      return localize("utils.broken_links.batch.result.not_started");
-    }
-    if (result.outcome === "written") {
-      return localize("utils.broken_links.batch.result.delete", { count: result.written });
-    }
-    return localize("utils.broken_links.batch.result." + result.outcome, {
-      written: "written" in result ? result.written : 0,
-      total: changes.records.length,
     });
   }
 
