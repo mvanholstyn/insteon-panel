@@ -23,6 +23,7 @@ vi.mock("@ha/dialogs/generic/show-dialog-box", () => ({
 import { localize } from "../src/localize/localize";
 import type { ALDBRecord } from "../src/data/device";
 import { navigate } from "@ha/common/navigate";
+import { showConfirmationDialog } from "@ha/dialogs/generic/show-dialog-box";
 import { showBrokenLinksDialog } from "../src/config/show-dialog-broken-links";
 import "../src/device/insteon-device-overview-page";
 
@@ -284,10 +285,43 @@ describe("insteon-device-overview-page", () => {
       expect.objectContaining({ action: "delete", links: [link] }),
     );
 
-    // A link to an unknown device is cleaned up on the Unknown devices page.
+    // A link to an unknown device can open the Unknown devices page.
     expect(menus[1].textContent).toContain("Open Unknown devices");
-    menus[1].dispatchEvent(new CustomEvent("action", { detail: { index: 0 } }));
+    menus[1].dispatchEvent(new CustomEvent("action", { detail: { index: 1 } }));
     expect(navigate).toHaveBeenLastCalledWith("/insteon/unknown_devices");
+  });
+
+  it("deletes every link to an unknown device from its row", async () => {
+    const hass = makeHass(
+      defaults({
+        "insteon/config/get_broken_links": async () => [],
+        "insteon/config/get_unknown_devices": async () => ["60.79.C2"],
+        "insteon/device/remove": async () => null,
+      }),
+    );
+    const el = await mount(hass);
+    const menu = el.shadowRoot!.querySelector("ha-button-menu[slot=end]") as any;
+    expect(menu.textContent).toContain("Delete every link to 60.79.C2");
+    vi.useFakeTimers();
+    try {
+      menu.dispatchEvent(new CustomEvent("action", { detail: { index: 0 } }));
+      await vi.advanceTimersByTimeAsync(5000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(showConfirmationDialog).toHaveBeenCalledWith(
+      el,
+      expect.objectContaining({ title: "Delete every link to 60.79.C2?", destructive: true }),
+    );
+    expect(hass.callWS).toHaveBeenCalledWith({
+      type: "insteon/device/remove",
+      device_address: "60.79.C2",
+      remove_all_refs: true,
+    });
+    const aldbReads = hass.callWS.mock.calls.filter(
+      ([msg]: any[]) => msg.type === "insteon/aldb/get",
+    ).length;
+    expect(aldbReads).toBe(2);
   });
 
   it("shows a link whose other device isn't read as unchecked, not broken", async () => {

@@ -331,7 +331,10 @@
           "label": "Fix this link",
           "create": "Add the missing record to {name}",
           "delete": "Delete this record",
-          "unknown_devices": "Open Unknown devices"
+          "unknown_devices": "Open Unknown devices",
+          "delete_unknown": "Delete every link to {address}",
+          "delete_unknown_title": "Delete every link to {address}?",
+          "delete_unknown_text": "Home Assistant doesn't know this device, so links to it can't work. This deletes them from all your Insteon devices and the modem. Home Assistant removes them in the background."
         }
       },
       "button": {

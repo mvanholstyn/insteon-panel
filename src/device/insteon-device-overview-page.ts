@@ -40,6 +40,7 @@ import {
   fetchInsteonDevice,
   fetchInsteonProperties,
   loadALDB,
+  removeInsteonDevice,
   subscribeAldbLoading,
 } from "../data/device";
 import type { InsteonScene } from "../data/scene";
@@ -72,6 +73,7 @@ type CardKind = "buttons" | "single" | "fallback" | "none";
 type Section = "controls" | "controlled_by";
 
 const WATCH_TIMEOUT = 20 * 60 * 1000;
+const UNKNOWN_REMOVAL_WAIT_MS = 5000;
 
 @customElement("insteon-device-overview-page")
 class InsteonDeviceOverviewPage extends LitElement {
@@ -805,6 +807,31 @@ class InsteonDeviceOverviewPage extends LitElement {
       >${more ? " · " : nothing}`;
   }
 
+  // The same removal as the Unknown devices page, with every reference removed.
+  private async _deleteUnknownDevice(address: string) {
+    const { localize } = this.insteon;
+    const confirmed = await showConfirmationDialog(this, {
+      title: localize("device.overview.pane.fix.delete_unknown_title", { address }),
+      text: localize("device.overview.pane.fix.delete_unknown_text"),
+      confirmText: localize("common.yes"),
+      dismissText: localize("common.no"),
+      warning: true,
+      destructive: true,
+    });
+    if (!confirmed) {
+      return;
+    }
+    const token = this.deviceId;
+    await removeInsteonDevice(this.hass, address, true);
+    // Home Assistant removes the links in the background.
+    await new Promise((resolve) => {
+      setTimeout(resolve, UNKNOWN_REMOVAL_WAIT_MS);
+    });
+    if (this.deviceId === token) {
+      await this._fetchRecords(token);
+    }
+  }
+
   private _renderSections(links: AttributedLinks, own: ButtonLinks): TemplateResult {
     const inert = own.controlledBy.filter(
       (row) => this._rowDetail(row, "controlled_by").detail.kind === "not_a_button",
@@ -905,9 +932,12 @@ class InsteonDeviceOverviewPage extends LitElement {
                 ${localize("device.overview.pane.fix.delete")}
               </ha-list-item>
             `
-          : html`<ha-list-item
-              >${localize("device.overview.pane.fix.unknown_devices")}</ha-list-item
-            >`}
+          : html`
+              <ha-list-item class="warning">
+                ${localize("device.overview.pane.fix.delete_unknown", { address: row.target })}
+              </ha-list-item>
+              <ha-list-item>${localize("device.overview.pane.fix.unknown_devices")}</ha-list-item>
+            `}
       </ha-button-menu>
     `;
   }
@@ -915,7 +945,11 @@ class InsteonDeviceOverviewPage extends LitElement {
   private _handleFix(row: LinkRow, index: number) {
     const link = this._health?.brokenLink(row);
     if (!link) {
-      navigate("/insteon/unknown_devices");
+      if (index === 0) {
+        this._deleteUnknownDevice(row.target);
+      } else {
+        navigate("/insteon/unknown_devices");
+      }
       return;
     }
     const action: BrokenLinkAction = index === 0 ? "create" : "delete";
