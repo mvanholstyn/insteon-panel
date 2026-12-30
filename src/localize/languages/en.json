@@ -326,6 +326,12 @@
           "one_sided": "One-sided: the other device has no matching record",
           "unknown_device": "Unknown device: not in Home Assistant",
           "partner_not_read": "Not checked: the other device's links aren't read yet"
+        },
+        "fix": {
+          "label": "Fix this link",
+          "create": "Add the missing record to {name}",
+          "delete": "Delete this record",
+          "unknown_devices": "Open Unknown devices"
         }
       },
       "button": {

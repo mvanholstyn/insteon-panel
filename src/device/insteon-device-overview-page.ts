@@ -1,7 +1,7 @@
 import type { CSSResultGroup, TemplateResult, PropertyValues } from "lit";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators";
-import { mdiDotsVertical } from "@mdi/js";
+import { mdiDotsVertical, mdiWrench } from "@mdi/js";
 import memoizeOne from "memoize-one";
 import type { ActionDetail } from "@material/mwc-list";
 import type { HomeAssistant, Route } from "@ha/types";
@@ -47,6 +47,8 @@ import { fetchInsteonScenes } from "../data/scene";
 import { fetchBrokenLinks, fetchUnknownDevices } from "../data/config";
 import type { LinkHealth, LinkProblem } from "./link-health";
 import { isBroken, linkHealth } from "./link-health";
+import type { BrokenLinkAction } from "../config/broken-link-batch";
+import { showBrokenLinksDialog } from "../config/show-dialog-broken-links";
 import { paneState } from "./pane-state";
 import type { AttributedLinks, ButtonLinks, LinkRow, RowDetail } from "./link-rows";
 import {
@@ -867,9 +869,62 @@ class InsteonDeviceOverviewPage extends LitElement {
               >${this._renderProblem(problem, Boolean(detailText))}${detailText}</span
             >`
           : nothing}
-        ${path ? html`<ha-icon-next slot="end"></ha-icon-next>` : nothing}
+        ${this._renderFix(row, problem) ??
+        (path ? html`<ha-icon-next slot="end"></ha-icon-next>` : nothing)}
       </ha-md-list-item>
     `;
+  }
+
+  // A menu on a broken row, to fix that one link.
+  private _renderFix(row: LinkRow, problem?: LinkProblem): TemplateResult | undefined {
+    if (!isBroken(problem)) {
+      return undefined;
+    }
+    const { localize } = this.insteon;
+    const link = this._health?.brokenLink(row);
+    return html`
+      <ha-button-menu
+        slot="end"
+        corner="BOTTOM_END"
+        @click=${(ev: Event) => ev.stopPropagation()}
+        @action=${(ev: CustomEvent<ActionDetail>) => this._handleFix(row, ev.detail.index)}
+      >
+        <ha-icon-button
+          slot="trigger"
+          .label=${localize("device.overview.pane.fix.label")}
+          .path=${mdiWrench}
+        ></ha-icon-button>
+        ${link
+          ? html`
+              <ha-list-item>
+                ${localize("device.overview.pane.fix.create", {
+                  name: link.target_name || link.target,
+                })}
+              </ha-list-item>
+              <ha-list-item class="warning">
+                ${localize("device.overview.pane.fix.delete")}
+              </ha-list-item>
+            `
+          : html`<ha-list-item
+              >${localize("device.overview.pane.fix.unknown_devices")}</ha-list-item
+            >`}
+      </ha-button-menu>
+    `;
+  }
+
+  private _handleFix(row: LinkRow, index: number) {
+    const link = this._health?.brokenLink(row);
+    if (!link) {
+      navigate("/insteon/unknown_devices");
+      return;
+    }
+    const action: BrokenLinkAction = index === 0 ? "create" : "delete";
+    showBrokenLinksDialog(this, {
+      insteon: this.insteon,
+      action,
+      links: [link],
+      finished: () => this._fetchRecords(),
+    });
   }
 
   private _rowPath(row: LinkRow, detail: RowDetail, entryId?: string): string | undefined {
@@ -939,6 +994,7 @@ class InsteonDeviceOverviewPage extends LitElement {
                     { group: row.group },
                   )}</span
                 >
+                ${this._renderFix(row, this._health?.problem(row)) ?? nothing}
               </ha-md-list-item>
             `,
           )}

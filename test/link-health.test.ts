@@ -70,4 +70,16 @@ describe("linkHealth", () => {
     const health = linkHealth("11.11.11", [broken({})], ["22.22.22"]);
     expect(health.problem(row({ pending: true }))).toBeUndefined();
   });
+
+  it("gives the broken link behind a one-sided row, for fixing it", () => {
+    const link = broken({});
+    const health = linkHealth(
+      "11.11.11",
+      [link, broken({ group: 2, status: "target_db_not_loaded" })],
+      [],
+    );
+    expect(health.brokenLink(row({}))).toBe(link);
+    expect(health.brokenLink(row({ group: 2 }))).toBeUndefined();
+    expect(health.brokenLink(row({ pending: true }))).toBeUndefined();
+  });
 });

@@ -14,6 +14,7 @@ vi.mock("@ha/components/ha-md-list-item", () => ({}));
 vi.mock("@ha/components/ha-spinner", () => ({}));
 vi.mock("@ha/resources/styles", () => ({ haStyle: [] }));
 vi.mock("@ha/common/navigate", () => ({ navigate: vi.fn() }));
+vi.mock("../src/config/show-dialog-broken-links", () => ({ showBrokenLinksDialog: vi.fn() }));
 vi.mock("@ha/dialogs/generic/show-dialog-box", () => ({
   showAlertDialog: vi.fn(),
   showConfirmationDialog: vi.fn(async () => true),
@@ -22,6 +23,7 @@ vi.mock("@ha/dialogs/generic/show-dialog-box", () => ({
 import { localize } from "../src/localize/localize";
 import type { ALDBRecord } from "../src/data/device";
 import { navigate } from "@ha/common/navigate";
+import { showBrokenLinksDialog } from "../src/config/show-dialog-broken-links";
 import "../src/device/insteon-device-overview-page";
 
 const MODEM = "70.8C.C4";
@@ -246,6 +248,46 @@ describe("insteon-device-overview-page", () => {
     const problem = el.shadowRoot!.querySelector(".problem")!;
     expect(problem.textContent).toBe("One-sided: the other device has no matching record");
     expect(text(el)).toContain("Unknown device: not in Home Assistant");
+  });
+
+  it("fixes one broken link from its row", async () => {
+    const link = {
+      address: "60.7D.D6",
+      target: "39.43.A8",
+      target_name: "Family Room Keypad OLD",
+      group: 1,
+      is_controller: false,
+      status: "missing_controller",
+    };
+    const el = await mount(
+      makeHass(
+        defaults({
+          "insteon/config/get_broken_links": async () => [link],
+          "insteon/config/get_unknown_devices": async () => ["60.79.C2"],
+        }),
+      ),
+    );
+    await select(el, 2);
+    const menus = [...el.shadowRoot!.querySelectorAll("ha-button-menu[slot=end]")] as any[];
+    expect(menus).toHaveLength(2);
+    expect(menus[0].textContent).toContain("Add the missing record to Family Room Keypad OLD");
+    expect(menus[0].textContent).toContain("Delete this record");
+
+    menus[0].dispatchEvent(new CustomEvent("action", { detail: { index: 0 } }));
+    expect(showBrokenLinksDialog).toHaveBeenLastCalledWith(
+      el,
+      expect.objectContaining({ action: "create", links: [link] }),
+    );
+    menus[0].dispatchEvent(new CustomEvent("action", { detail: { index: 1 } }));
+    expect(showBrokenLinksDialog).toHaveBeenLastCalledWith(
+      el,
+      expect.objectContaining({ action: "delete", links: [link] }),
+    );
+
+    // A link to an unknown device is cleaned up on the Unknown devices page.
+    expect(menus[1].textContent).toContain("Open Unknown devices");
+    menus[1].dispatchEvent(new CustomEvent("action", { detail: { index: 0 } }));
+    expect(navigate).toHaveBeenLastCalledWith("/insteon/unknown_devices");
   });
 
   it("shows a link whose other device isn't read as unchecked, not broken", async () => {

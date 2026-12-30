@@ -7,6 +7,8 @@ export type LinkProblem = "one_sided" | "partner_not_read" | "unknown_device";
 
 export interface LinkHealth {
   problem: (row: LinkRow) => LinkProblem | undefined;
+  // The broken link behind a one-sided row, which a fix can act on.
+  brokenLink: (row: LinkRow) => BrokenLink | undefined;
 }
 
 const key = (target: string, group: number, isController: boolean): string =>
@@ -20,14 +22,11 @@ export const linkHealth = (
   unknownDevices: string[],
 ): LinkHealth => {
   const own = normalizeAddress(address);
-  const problems = new Map<string, LinkProblem>();
+  const links = new Map<string, BrokenLink>();
   broken
     .filter((link) => normalizeAddress(link.address) === own)
     .forEach((link) => {
-      problems.set(
-        key(link.target, link.group, link.is_controller),
-        link.status === "target_db_not_loaded" ? "partner_not_read" : "one_sided",
-      );
+      links.set(key(link.target, link.group, link.is_controller), link);
     });
   const unknown = new Set(unknownDevices.map(normalizeAddress));
   return {
@@ -39,7 +38,18 @@ export const linkHealth = (
       if (unknown.has(normalizeAddress(row.target))) {
         return "unknown_device";
       }
-      return problems.get(key(row.target, row.group, row.isController));
+      const link = links.get(key(row.target, row.group, row.isController));
+      if (!link) {
+        return undefined;
+      }
+      return link.status === "target_db_not_loaded" ? "partner_not_read" : "one_sided";
+    },
+    brokenLink: (row) => {
+      if (row.pending) {
+        return undefined;
+      }
+      const link = links.get(key(row.target, row.group, row.isController));
+      return link && link.status !== "target_db_not_loaded" ? link : undefined;
     },
   };
 };
