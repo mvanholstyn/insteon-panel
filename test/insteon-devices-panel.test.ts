@@ -339,18 +339,52 @@ describe("insteon-devices-panel broken links", () => {
     const el = await mount(
       backend(
         [
-          { address: "1A.00.01", status: "missing_responder" },
-          { address: "1A.00.01", status: "missing_controller" },
-          { address: "1A.00.02", status: "target_db_not_loaded" },
+          { address: "1A.00.01", target: "1A.00.02", group: 1, status: "missing_responder" },
+          { address: "1A.00.01", target: "1A.00.03", group: 1, status: "missing_controller" },
+          { address: "1A.00.02", target: "1A.00.03", group: 1, status: "target_db_not_loaded" },
         ],
         [],
       ),
     );
     await flush(el);
     expect(counts(el)).toEqual({ "1A.00.01": 2, "1A.00.02": 0, "1A.00.03": 0 });
-    expect(el.hass.callWS).not.toHaveBeenCalledWith(
-      expect.objectContaining({ type: "insteon/aldb/get" }),
-    );
+  });
+
+  it("counts controller links on groups a device never sends", async () => {
+    const rec = (over: object) => ({
+      target: "1A.00.02",
+      group: 1,
+      is_controller: true,
+      in_use: true,
+      dirty: false,
+      ...over,
+    });
+    const el = await mount(async (msg: any) => {
+      switch (msg.type) {
+        case "insteon/config/get_broken_links":
+          // Group 5's link is also one-sided; it counts once.
+          return [
+            { address: "1A.00.01", target: "1A.00.03", group: 5, status: "missing_responder" },
+          ];
+        case "insteon/config/get_unknown_devices":
+          return [];
+        case "insteon/aldb/get":
+          return msg.device_address === "1A.00.01"
+            ? [
+                rec({}),
+                rec({ group: 7 }),
+                rec({ group: 5, target: "1A.00.03" }),
+                rec({ group: 7, is_controller: false }),
+                rec({ group: 8, in_use: false }),
+              ]
+            : [];
+        default:
+          // A single-paddle dimmer, which sends only group 1.
+          return { aldb_status: statuses[msg.device_id], cat: 0x01, subcat: 0x20 };
+      }
+    });
+    await flush(el);
+    expect(counts(el)).toEqual({ "1A.00.01": 2, "1A.00.02": 0, "1A.00.03": 0 });
   });
 
   it("counts links to unknown devices from each device's records", async () => {
@@ -371,9 +405,13 @@ describe("insteon-devices-panel broken links", () => {
   });
 
   it("still counts the other devices when one device's records can't be read", async () => {
-    const counting = backend([{ address: "1A.00.01", status: "missing_responder" }], ["99.99.01"], {
-      "1A.00.03": [{ target: "99.99.01", in_use: true, dirty: false }],
-    });
+    const counting = backend(
+      [{ address: "1A.00.01", target: "1A.00.02", group: 1, status: "missing_responder" }],
+      ["99.99.01"],
+      {
+        "1A.00.03": [{ target: "99.99.01", in_use: true, dirty: false }],
+      },
+    );
     const el = await mount(async (msg: any) => {
       if (msg.type === "insteon/aldb/get" && msg.device_address === "1A.00.02") {
         throw new Error("unreadable");

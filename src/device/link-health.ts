@@ -62,12 +62,14 @@ export const isBroken = (problem?: LinkProblem): boolean =>
   problem === "one_sided" || problem === "unknown_device" || problem === "unused";
 
 // How many of each device's links are broken, by address. Links to unknown
-// devices are found in each device's records, which are only fetched when
-// there are unknown devices.
+// devices and unused links are found in each device's records; a device's
+// unused links need the groups it sends, and the modem's address.
 export const brokenCounts = (
   broken: BrokenLink[],
   unknownDevices: string[],
   recordsByAddress: Record<string, ALDBRecord[]> = {},
+  sendsByAddress: Record<string, number[]> = {},
+  modem?: string,
 ): Record<string, number> => {
   const counts: Record<string, number> = {};
   const add = (address: string) => {
@@ -78,10 +80,33 @@ export const brokenCounts = (
     .filter((link) => link.status !== "target_db_not_loaded")
     .forEach((link) => add(link.address));
   const unknown = new Set(unknownDevices.map(normalizeAddress));
+  const reported = new Set(
+    broken.map((link) =>
+      [normalizeAddress(link.address), normalizeAddress(link.target), link.group].join("/"),
+    ),
+  );
+  const sendsOf = new Map(
+    Object.entries(sendsByAddress).map(([address, sends]) => [normalizeAddress(address), sends]),
+  );
   Object.entries(recordsByAddress).forEach(([address, records]) => {
+    const own = normalizeAddress(address);
+    const sends = sendsOf.get(own) ?? [];
     records
-      .filter((rec) => rec.in_use && !rec.dirty && unknown.has(normalizeAddress(rec.target)))
-      .forEach(() => add(address));
+      .filter((rec) => rec.in_use && !rec.dirty)
+      .forEach((rec) => {
+        const target = normalizeAddress(rec.target);
+        if (unknown.has(target)) {
+          add(address);
+        } else if (
+          rec.is_controller &&
+          sends.length &&
+          !sends.includes(rec.group) &&
+          target !== normalizeAddress(modem ?? "") &&
+          !reported.has([own, target, rec.group].join("/"))
+        ) {
+          add(address);
+        }
+      });
   });
   return counts;
 };

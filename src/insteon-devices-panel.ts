@@ -16,12 +16,13 @@ import "@ha/layouts/hass-tabs-subpage-data-table";
 import type { HomeAssistant, Route } from "@ha/types";
 import type { DeviceRegistryEntry } from "@ha/data/device_registry";
 import { subscribeDeviceRegistry } from "@ha/data/device_registry";
-import type { Insteon } from "./data/insteon";
+import type { Insteon, InsteonDevice } from "./data/insteon";
 import type { ALDBRecord } from "./data/device";
 import { fetchInsteonALDB, fetchInsteonDevice, subscribeAllAldbStatus } from "./data/device";
 import { fetchBrokenLinks, fetchUnknownDevices } from "./data/config";
 import { brokenCounts } from "./device/link-health";
-import { normalizeAddress } from "./device/registry-lookup";
+import { MODEM_CAT, normalizeAddress } from "./device/registry-lookup";
+import { modemLinkNeeds } from "./device/reporting-groups";
 import "./device/link-status-chip";
 import { navigate } from "@ha/common/navigate";
 import type { HASSDomEvent } from "@ha/common/dom/fire_event";
@@ -157,44 +158,58 @@ export class InsteonDevicesPanel extends LitElement {
   // The status message does not say which device changed, so all are read again,
   // at most once per interval. The backend answers from memory.
   private _refreshLinkStatus = throttle(async () => {
+    const devices = new Map<string, InsteonDevice>();
     const statuses = await Promise.all(
       this._devices.map(async ({ id }): Promise<[string, string]> => {
         try {
-          return [id, (await fetchInsteonDevice(this.hass, id)).aldb_status];
+          const device = await fetchInsteonDevice(this.hass, id);
+          devices.set(id, device);
+          return [id, device.aldb_status];
         } catch (_err) {
           return [id, "unknown"];
         }
       }),
     );
-    const broken = await this._fetchBrokenCounts();
+    const broken = await this._fetchBrokenCounts(devices);
     if (this.isConnected) {
       this._linkStatus = Object.fromEntries(statuses);
       this._brokenLinks = broken;
     }
   }, LINK_STATUS_REFRESH_MS);
 
-  private async _fetchBrokenCounts(): Promise<Record<string, number> | undefined> {
+  // Each device's records are read to find links to unknown devices and
+  // links on groups the device never sends. The backend answers from memory.
+  private async _fetchBrokenCounts(
+    devices: Map<string, InsteonDevice>,
+  ): Promise<Record<string, number> | undefined> {
     try {
       const [broken, unknown] = await Promise.all([
         fetchBrokenLinks(this.hass),
         fetchUnknownDevices(this.hass),
       ]);
       const records: Record<string, ALDBRecord[]> = {};
-      if (unknown.length) {
-        await Promise.all(
-          this._devices.map(async (device) => {
-            const address = device.identifiers.find((ident) => ident[0] === "insteon")?.[1];
-            if (address && !address.startsWith("X10")) {
-              try {
-                records[address] = await fetchInsteonALDB(this.hass, address);
-              } catch (_err) {
-                // Its links to unknown devices just aren't counted.
-              }
-            }
-          }),
-        );
-      }
-      return brokenCounts(broken, unknown, records);
+      const sends: Record<string, number[]> = {};
+      let modem: string | undefined;
+      await Promise.all(
+        this._devices.map(async ({ id, identifiers }) => {
+          const address = identifiers.find((ident) => ident[0] === "insteon")?.[1];
+          const device = devices.get(id);
+          if (!address || address.startsWith("X10")) {
+            return;
+          }
+          if (device?.cat === MODEM_CAT) {
+            modem = address;
+            return;
+          }
+          sends[address] = device ? modemLinkNeeds(device).controllers : [];
+          try {
+            records[address] = await fetchInsteonALDB(this.hass, address);
+          } catch (_err) {
+            // Its links to unknown devices and unused links just aren't counted.
+          }
+        }),
+      );
+      return brokenCounts(broken, unknown, records, sends, modem);
     } catch (_err) {
       return undefined;
     }
