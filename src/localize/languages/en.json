@@ -280,7 +280,11 @@
         "ha_no_control_link": "Home Assistant has no control link to this device",
         "button_not_notified": "Home Assistant is not notified when this button is used",
         "pending": "Some of these links have not been written to the device yet. Write or undo them from the All-Link Database tab.",
-        "pending_row": "Not written yet"
+        "pending_row": "Not written yet",
+        "level": "{level}%",
+        "ramp": "{seconds} s",
+        "turns_on": "Turns on",
+        "turns_off": "Turns off"
       },
       "button": {
         "named": "Button {label}",

@@ -45,6 +45,7 @@ import {
 import type { InsteonScene } from "../data/scene";
 import { fetchInsteonScenes } from "../data/scene";
 import { paneState } from "./pane-state";
+import { levelText, responderRecord } from "./link-levels";
 import type { AttributedLinks, ButtonLinks, LinkRow, RowDetail } from "./link-rows";
 import {
   attributeRecords,
@@ -58,6 +59,7 @@ import {
   insteonDeviceByAddress,
   MODEM_CAT,
   modemAddress,
+  normalizeAddress,
 } from "./registry-lookup";
 import { modemLinkNeeds, stateGroups } from "./reporting-groups";
 import { nextGroup } from "./roving";
@@ -96,6 +98,10 @@ class InsteonDeviceOverviewPage extends LitElement {
 
   @state() private _scenes: InsteonScene[] = [];
 
+  // The records of the devices this one controls, for the level and ramp
+  // they respond with. Keyed by normalized address.
+  @state() private _responders: Record<string, ALDBRecord[]> = {};
+
   private _unsubscribe?: Promise<() => Promise<void>>;
 
   private _watchTimeout?: number;
@@ -130,6 +136,7 @@ class InsteonDeviceOverviewPage extends LitElement {
     this._aldbError = false;
     this._aldbLoading = false;
     this._loadGroup = undefined;
+    this._responders = {};
     this._stopWatching();
     let device: InsteonDevice;
     try {
@@ -177,6 +184,30 @@ class InsteonDeviceOverviewPage extends LitElement {
       return;
     }
     this._aldb = aldb;
+    await this._fetchResponders(aldb, token);
+  }
+
+  private async _fetchResponders(records: ALDBRecord[], token = this.deviceId) {
+    const modem = this._modem();
+    const targets = new Map<string, string>();
+    records
+      .filter((rec) => rec.in_use && rec.is_controller)
+      .filter((rec) => !modem || normalizeAddress(rec.target) !== normalizeAddress(modem))
+      .filter((rec) => insteonDeviceByAddress(this.hass.devices ?? {}, rec.target))
+      .forEach((rec) => targets.set(normalizeAddress(rec.target), rec.target));
+    const responders: Record<string, ALDBRecord[]> = {};
+    await Promise.all(
+      [...targets].map(async ([key, target]) => {
+        try {
+          responders[key] = await fetchInsteonALDB(this.hass, target);
+        } catch (_err) {
+          // Without them the row just has no level.
+        }
+      }),
+    );
+    if (this.deviceId === token) {
+      this._responders = responders;
+    }
   }
 
   private async _fetchScenes(token = this.deviceId) {
@@ -769,6 +800,7 @@ class InsteonDeviceOverviewPage extends LitElement {
     const detailText = [
       row.pending ? this.insteon.localize("device.overview.pane.pending_row") : undefined,
       this._detailText(detail),
+      this._levelText(row, section, entry),
     ]
       .filter((part) => part)
       .join(" · ");
@@ -782,6 +814,25 @@ class InsteonDeviceOverviewPage extends LitElement {
         ${path ? html`<ha-icon-next slot="end"></ha-icon-next>` : nothing}
       </ha-md-list-item>
     `;
+  }
+
+  // The level and ramp the responding device uses for this link.
+  private _levelText(
+    row: LinkRow,
+    section: Section,
+    entry?: DeviceRegistryEntry,
+  ): string | undefined {
+    if (row.isModem || !this._device) {
+      return undefined;
+    }
+    const { localize } = this.insteon;
+    if (section === "controlled_by") {
+      const record = responderRecord(this._aldb, row.target, row.group, this._selectedGroup);
+      return levelText(this._device.cat ?? undefined, record, localize);
+    }
+    const target = this._responders[normalizeAddress(row.target)];
+    const record = responderRecord(target, this._device.address, row.group);
+    return levelText(entry ? catSubcatFromModel(entry.model)?.[0] : undefined, record, localize);
   }
 
   private _rowPath(row: LinkRow, detail: RowDetail, entryId?: string): string | undefined {

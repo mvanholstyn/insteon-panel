@@ -103,13 +103,13 @@ const records = [
   }),
 ];
 
-type Handlers = Record<string, () => Promise<unknown>>;
+type Handlers = Record<string, (msg?: any) => Promise<unknown>>;
 
 const makeHass = (handlers: Handlers) => ({
   devices,
   localize: (key: string) => key,
   callWS: vi.fn((msg: { type: string }) =>
-    (handlers[msg.type] ?? (() => Promise.reject(new Error("unexpected " + msg.type))))(),
+    (handlers[msg.type] ?? (() => Promise.reject(new Error("unexpected " + msg.type))))(msg),
   ),
   connection: { subscribeMessage: vi.fn(async () => async () => {}) },
 });
@@ -214,6 +214,36 @@ describe("insteon-device-overview-page", () => {
     expect(t).toContain("Button ON/OFF");
     const items = [...el.shadowRoot!.querySelectorAll("ha-md-list-item")];
     expect(items.some((item) => item.getAttribute("type") === "button")).toBe(true);
+  });
+
+  it("shows the level and ramp each responder uses", async () => {
+    const aldb = [
+      ...records,
+      rec({
+        group: 3,
+        target: "39.43.A8",
+        target_name: "Family Room Keypad OLD",
+        data1: 102,
+        data2: 27,
+        data3: 3,
+      }),
+      rec({ is_controller: true, group: 4, target: "60.79.C2", target_name: "Nook Light" }),
+    ];
+    const nook = [rec({ group: 4, target: "60.7D.D6", data1: 255, data2: 28, data3: 1 })];
+    const el = await mount(
+      makeHass(
+        defaults({
+          "insteon/aldb/get": async (msg) => (msg.device_address === "60.79.C2" ? nook : aldb),
+        }),
+      ),
+    );
+    // This keypad responds to the old keypad at 40% over 2 s.
+    await select(el, 3);
+    expect(text(el)).toContain("40% · 2 s");
+    // Nook Light responds to this keypad's button D at 100% over 0.5 s.
+    await select(el, 4);
+    expect(text(el)).toContain("Nook Light");
+    expect(text(el)).toContain("100% · 0.5 s");
   });
 
   it("navigates to the other device from a row", async () => {
