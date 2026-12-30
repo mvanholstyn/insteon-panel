@@ -10,6 +10,7 @@
       "description": "Description",
       "model": "Model",
       "area": "Area",
+      "link_status": "Link database",
       "actions": "Actions"
     }
   },
@@ -361,6 +362,7 @@
       "empty": "Not loaded",
       "failed": "Failed to load",
       "partial": "Partially loaded",
+      "unknown": "Unknown",
       "undefined": "undefined"
     },
     "mode": {
