@@ -893,6 +893,7 @@ class InsteonDeviceOverviewPage extends LitElement {
       ? this.insteon.localize("device.overview.pane.home_assistant")
       : row.name;
     const problem = this._health?.problem(row);
+    const fix = this._renderFix(row, problem);
     const detailText = [
       row.pending ? this.insteon.localize("device.overview.pane.pending_row") : undefined,
       this._detailText(detail),
@@ -910,8 +911,8 @@ class InsteonDeviceOverviewPage extends LitElement {
               >${this._renderProblem(problem, Boolean(detailText))}${detailText}</span
             >`
           : nothing}
-        ${this._renderFix(row, problem) ?? this._renderRowMenu(row, Boolean(entry))}
-        ${path && !isBroken(problem) ? html`<ha-icon-next slot="end"></ha-icon-next>` : nothing}
+        ${fix ?? this._renderRowMenu(row, Boolean(entry))}
+        ${path && !fix ? html`<ha-icon-next slot="end"></ha-icon-next>` : nothing}
       </ha-md-list-item>
     `;
   }
