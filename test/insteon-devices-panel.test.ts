@@ -370,6 +370,20 @@ describe("insteon-devices-panel broken links", () => {
     expect(counts(el)).toEqual({ "1A.00.01": 0, "1A.00.02": 1, "1A.00.03": 0 });
   });
 
+  it("still counts the other devices when one device's records can't be read", async () => {
+    const counting = backend([{ address: "1A.00.01", status: "missing_responder" }], ["99.99.01"], {
+      "1A.00.03": [{ target: "99.99.01", in_use: true, dirty: false }],
+    });
+    const el = await mount(async (msg: any) => {
+      if (msg.type === "insteon/aldb/get" && msg.device_address === "1A.00.02") {
+        throw new Error("unreadable");
+      }
+      return counting(msg);
+    });
+    await flush(el);
+    expect(counts(el)).toEqual({ "1A.00.01": 1, "1A.00.02": 0, "1A.00.03": 1 });
+  });
+
   it("leaves the column empty when the check fails", async () => {
     const el = await mount();
     await flush(el);

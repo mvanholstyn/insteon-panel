@@ -185,7 +185,11 @@ export class InsteonDevicesPanel extends LitElement {
           this._devices.map(async (device) => {
             const address = device.identifiers.find((ident) => ident[0] === "insteon")?.[1];
             if (address && !address.startsWith("X10")) {
-              records[address] = await fetchInsteonALDB(this.hass, address);
+              try {
+                records[address] = await fetchInsteonALDB(this.hass, address);
+              } catch (_err) {
+                // Its links to unknown devices just aren't counted.
+              }
             }
           }),
         );
