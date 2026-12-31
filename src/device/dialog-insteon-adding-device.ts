@@ -1,5 +1,5 @@
 import type { CSSResultGroup, TemplateResult } from "lit";
-import { css, html, LitElement } from "lit";
+import { css, html, LitElement, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators";
 import "@ha/components/ha-code-editor";
 import "@ha/components/ha-button";
@@ -8,9 +8,16 @@ import { haStyleDialog } from "@ha/resources/styles";
 import type { HomeAssistant } from "@ha/types";
 import type { Insteon } from "../data/insteon";
 import type { deviceAddedMessage } from "../data/device";
-import { cancelAddInsteonDevice } from "../data/device";
+import { addDefaultLinks, cancelAddInsteonDevice } from "../data/device";
+import "@ha/components/ha-alert";
+import { navigate } from "@ha/common/navigate";
+import type { AddedDevice } from "./added-device";
+import { addedDeviceStatus } from "./added-device";
 import "@ha/components/ha-form/ha-form";
 import type { InsteonAddingDeviceDialogParams } from "./show-dialog-adding-device";
+
+const STATUS_POLL_MS = 5000;
+const NO_ANSWER_MS = 60000;
 
 @customElement("dialog-insteon-adding-device")
 class DialogInsteonAddingDevice extends LitElement {
@@ -26,7 +33,16 @@ class DialogInsteonAddingDevice extends LitElement {
 
   @state() private _opened = false;
 
-  @state() private _devicesAdded: string[] = [];
+  @state() private _added: AddedDevice[] = [];
+
+  // Adding by address got no answer, so the set button is probably needed.
+  @state() private _noAnswer = false;
+
+  private _addAnother?: () => void;
+
+  private _statusTimer?: number;
+
+  private _noAnswerTimer?: number;
 
   @state() private _subscribed?: Promise<() => Promise<void>>;
 
@@ -42,9 +58,16 @@ class DialogInsteonAddingDevice extends LitElement {
     this._address = params.address;
     this._multiple = params.multiple;
     this._title = params.title;
+    this._addAnother = params.addAnother;
     this._opened = true;
+    this._added = [];
+    this._noAnswer = false;
     this._subscribe();
-    this._devicesAdded = [];
+    if (this._address) {
+      this._noAnswerTimer = window.setTimeout(() => {
+        this._noAnswer = this._subscribed !== undefined && this._added.length === 0;
+      }, NO_ANSWER_MS);
+    }
   }
 
   protected render(): TemplateResult {
@@ -58,19 +81,91 @@ class DialogInsteonAddingDevice extends LitElement {
         .heading=${createCloseHeading(this.hass!, this._title!)}
       >
         <div class="instructions">${this._showInstructions()}</div>
-        <br />
-        <div class="devices">
-          ${this._devicesAdded.map((addr) => {
-            let deviceText = this.insteon?.localize("device.add.added") ?? "";
-            deviceText = deviceText.replace("--address--", addr);
-            return html`<p>${deviceText}</p>`;
-          })}
-        </div>
+        ${this._noAnswer
+          ? html`<ha-alert alert-type="info">
+              ${this.insteon.localize("device.add.no_answer")}
+            </ha-alert>`
+          : nothing}
+        <div class="devices">${this._added.map((device) => this._renderAdded(device))}</div>
+        ${!this._subscribed && this._addAnother
+          ? html`<ha-button slot="secondaryAction" appearance="plain" @click=${this._another}>
+              ${this.insteon.localize("device.add.another")}
+            </ha-button>`
+          : nothing}
         <ha-button @click=${this._checkCancel} slot="primaryAction">
           ${this._buttonText(this._subscribed)}
         </ha-button>
       </ha-dialog>
     `;
+  }
+
+  private _renderAdded(device: AddedDevice): TemplateResult {
+    const { localize } = this.insteon;
+    return html`
+      <div class="added">
+        <div>
+          <div class="name">${device.name ?? device.address}</div>
+          <div class="status">${localize("device.add.status." + device.status)}</div>
+        </div>
+        <div class="actions">
+          ${device.status === "missing_links"
+            ? html`<ha-button size="small" @click=${() => this._addDefaultLinks(device)}>
+                ${localize("common.actions.add_default_links")}
+              </ha-button>`
+            : nothing}
+          ${device.id
+            ? html`<ha-button size="small" appearance="plain" @click=${() => this._open(device)}>
+                ${localize("device.add.open")}
+              </ha-button>`
+            : nothing}
+        </div>
+      </div>
+    `;
+  }
+
+  // Follows each added device until its settings and links are read.
+  private async _refreshStatuses() {
+    const waiting = this._added.filter(
+      (device) => !["ready", "missing_links"].includes(device.status),
+    );
+    const updated = await Promise.all(
+      waiting.map((device) => addedDeviceStatus(this.hass, device.address).catch(() => device)),
+    );
+    if (!this._opened) {
+      return;
+    }
+    this._added = this._added.map(
+      (device) => updated.find((update) => update.address === device.address) ?? device,
+    );
+  }
+
+  private _startStatusTimer() {
+    if (!this._statusTimer) {
+      this._statusTimer = window.setInterval(() => this._refreshStatuses(), STATUS_POLL_MS);
+    }
+  }
+
+  private async _addDefaultLinks(device: AddedDevice) {
+    this._added = this._added.map((added) =>
+      added.address === device.address ? { ...added, status: "reading" } : added,
+    );
+    try {
+      await addDefaultLinks(this.hass, device.address);
+    } catch (_err) {
+      // The status shows whether they were added.
+    }
+    await this._refreshStatuses();
+  }
+
+  private _open(device: AddedDevice) {
+    this._checkCancel();
+    navigate("/insteon/device/overview/" + device.id);
+  }
+
+  private _another() {
+    const addAnother = this._addAnother;
+    this._close();
+    addAnother?.();
   }
 
   private _showInstructions() {
@@ -95,7 +190,9 @@ class DialogInsteonAddingDevice extends LitElement {
     if (message.type === "device_added") {
       // eslint-disable-next-line no-console
       console.info("Added device: " + message.address);
-      this._devicesAdded = [...this._devicesAdded, message.address];
+      this._noAnswer = false;
+      this._added = [...this._added, { address: message.address, status: "registering" }];
+      this._startStatusTimer();
     }
     if (message.type === "linking_stopped") {
       this._unsubscribe();
@@ -140,20 +237,44 @@ class DialogInsteonAddingDevice extends LitElement {
 
   private _close(): void {
     this._opened = false;
+    window.clearInterval(this._statusTimer);
+    window.clearTimeout(this._noAnswerTimer);
+    this._statusTimer = undefined;
   }
 
   static get styles(): CSSResultGroup[] {
     return [
       haStyleDialog,
       css`
-        table {
-          width: 100%;
+        .devices {
+          display: flex;
+          flex-direction: column;
+          gap: 8px;
+          margin-top: 16px;
         }
-        ha-combo-box {
-          width: 20px;
+        .added {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+          padding: 8px 12px;
+          border: 1px solid var(--divider-color);
+          border-radius: 8px;
         }
-        .title {
-          width: 200px;
+        .name {
+          font-weight: 500;
+        }
+        .status {
+          font-size: 13px;
+          color: var(--secondary-text-color);
+        }
+        .actions {
+          display: flex;
+          gap: 4px;
+        }
+        ha-alert {
+          display: block;
+          margin-top: 12px;
         }
       `,
     ];

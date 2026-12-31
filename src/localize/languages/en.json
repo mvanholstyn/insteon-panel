@@ -326,7 +326,17 @@
       "single": "The modem is ready to pair. Press the `set` button on the device you wish to add",
       "address": "The modem is ready to pair. Attempting to put device --address-- in pairing mode, however, not all devices respond to this request. If the device does not link in the next minute, press the `set` button on the device.",
       "added": "Device --address-- has been added.",
-      "complete": "All-Linking is complete."
+      "complete": "All-Linking is complete.",
+      "no_answer": "The device hasn't answered. Press and hold its set button until it beeps or its light blinks.",
+      "another": "Add another",
+      "open": "Open",
+      "status": {
+        "registering": "Added. Setting it up in Home Assistant…",
+        "reading": "Reading its settings and links…",
+        "asleep": "Battery powered: its settings and links are read when it next wakes. Press one of its buttons to wake it.",
+        "ready": "Ready",
+        "missing_links": "Ready, but Home Assistant can't control it or isn't notified of all its buttons."
+      }
     },
     "add_x10": {
       "caption": "Add X10 device",

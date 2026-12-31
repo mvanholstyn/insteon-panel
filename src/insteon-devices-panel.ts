@@ -223,6 +223,7 @@ export class InsteonDevicesPanel extends LitElement {
       multiple: multiple,
       address: address,
       title: this.insteon.localize("devices.adding_device"),
+      addAnother: () => this._addDevice(),
     });
   }
 

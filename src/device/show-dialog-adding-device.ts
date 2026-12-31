@@ -8,6 +8,8 @@ export interface InsteonAddingDeviceDialogParams {
   address: string;
   multiple: boolean;
   title: string;
+  // Offered when linking ends, to add the next device.
+  addAnother?: () => void;
 }
 
 export const loadInsteonAddingDeviceDialog = () =>
