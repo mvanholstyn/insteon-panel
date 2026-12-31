@@ -16,6 +16,7 @@ vi.mock("@ha/resources/styles", () => ({ haStyle: [] }));
 vi.mock("@ha/common/navigate", () => ({ navigate: vi.fn() }));
 vi.mock("../src/config/show-dialog-broken-links", () => ({ showBrokenLinksDialog: vi.fn() }));
 vi.mock("../src/device/show-dialog-add-link", () => ({ showAddLinkDialog: vi.fn() }));
+vi.mock("../src/device/show-dialog-edit-link", () => ({ showEditLinkDialog: vi.fn() }));
 vi.mock("../src/config/broken-link-batch", () => ({
   checkDevice: vi.fn(async () => undefined),
   changeDevice: vi.fn(async (_hass: unknown, changes: any) => ({
@@ -34,6 +35,7 @@ import { navigate } from "@ha/common/navigate";
 import { showConfirmationDialog } from "@ha/dialogs/generic/show-dialog-box";
 import { showBrokenLinksDialog } from "../src/config/show-dialog-broken-links";
 import { showAddLinkDialog } from "../src/device/show-dialog-add-link";
+import { showEditLinkDialog } from "../src/device/show-dialog-edit-link";
 import { changeDevice, checkDevice } from "../src/config/broken-link-batch";
 import "../src/device/insteon-device-overview-page";
 
@@ -384,7 +386,7 @@ describe("insteon-device-overview-page", () => {
     await select(el, 2);
     const menu = el.shadowRoot!.querySelector("ha-button-menu.row-menu") as any;
     expect(menu.textContent).toContain("Delete this link");
-    menu.dispatchEvent(new CustomEvent("action", { detail: { index: 0 } }));
+    menu.dispatchEvent(new CustomEvent("action", { detail: { index: 1 } }));
     await settle(el);
 
     const changed = vi.mocked(changeDevice).mock.calls.map(([, changes]) => changes);
@@ -416,7 +418,7 @@ describe("insteon-device-overview-page", () => {
     const el = await mount(hass);
     await select(el, 2);
     el.shadowRoot!.querySelector("ha-button-menu.row-menu")!.dispatchEvent(
-      new CustomEvent("action", { detail: { index: 0 } }),
+      new CustomEvent("action", { detail: { index: 1 } }),
     );
     await settle(el);
     expect(changeDevice).not.toHaveBeenCalled();
@@ -432,6 +434,25 @@ describe("insteon-device-overview-page", () => {
     expect(showAddLinkDialog).toHaveBeenLastCalledWith(
       el,
       expect.objectContaining({ address: "60.7D.D6", group: 3, battery: false }),
+    );
+  });
+
+  it("edits a link from its row, as the device that responds to it", async () => {
+    const el = await mount(
+      makeHass(
+        defaults({
+          "insteon/config/get_broken_links": async () => [],
+          "insteon/config/get_unknown_devices": async () => [],
+        }),
+      ),
+    );
+    await select(el, 2);
+    const menu = el.shadowRoot!.querySelector("ha-button-menu.row-menu") as any;
+    expect(menu.textContent).toContain("Edit link");
+    menu.dispatchEvent(new CustomEvent("action", { detail: { index: 0 } }));
+    expect(showEditLinkDialog).toHaveBeenLastCalledWith(
+      el,
+      expect.objectContaining({ controller: "39.43.A8", responder: "60.7D.D6", group: 1 }),
     );
   });
 

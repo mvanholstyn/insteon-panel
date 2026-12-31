@@ -54,6 +54,7 @@ import type { RunResults } from "./run-link-changes";
 import { runLinkChanges, runResultText } from "./run-link-changes";
 import { planLinkDeletion } from "./delete-link";
 import { showAddLinkDialog } from "./show-dialog-add-link";
+import { showEditLinkDialog } from "./show-dialog-edit-link";
 import { showBrokenLinksDialog } from "../config/show-dialog-broken-links";
 import { paneState } from "./pane-state";
 import type { AttributedLinks, ButtonLinks, LinkRow, RowDetail } from "./link-rows";
@@ -964,18 +965,40 @@ class InsteonDeviceOverviewPage extends LitElement {
         class="row-menu"
         .disabled=${this._deleting}
         @click=${(ev: Event) => ev.stopPropagation()}
-        @action=${() => this._deleteLink(row)}
+        @action=${(ev: CustomEvent<ActionDetail>) =>
+          ev.detail.index === 0 ? this._editLink(row) : this._deleteLink(row)}
       >
         <ha-icon-button
           slot="trigger"
           .label=${localize("device.overview.pane.delete_link.menu")}
           .path=${mdiDotsVertical}
         ></ha-icon-button>
+        <ha-list-item>${localize("device.overview.edit_link.action")}</ha-list-item>
         <ha-list-item class="warning">
           ${localize("device.overview.pane.delete_link.action")}
         </ha-list-item>
       </ha-button-menu>
     `;
+  }
+
+  // Changes how the responding device reacts to this link.
+  private _editLink(row: LinkRow) {
+    const device = this._device;
+    if (!device) {
+      return;
+    }
+    const own = { address: device.address, name: device.name };
+    const other = { address: row.target, name: row.name };
+    const [controller, responder] = row.isController ? [own, other] : [other, own];
+    showEditLinkDialog(this, {
+      insteon: this.insteon,
+      controller: controller.address,
+      controllerName: controller.name,
+      responder: responder.address,
+      responderName: responder.name,
+      group: row.group,
+      finished: () => this._fetchRecords(),
+    });
   }
 
   // Deletes both halves of a link, one device after the other, with the

@@ -394,6 +394,13 @@
         "confirm_detail": "Responding devices are written first, then the controlling one, each read back to check it. Links that already match are kept. A battery device is written when it next wakes.",
         "nothing": "These devices are already linked this way.",
         "running": "Writing the devices one after the other. This can take a few minutes per device."
+      },
+      "edit_link": {
+        "action": "Edit link",
+        "title": "Edit link",
+        "detail": "How {responder} responds when {controller} turns it on. Only {responder} is written.",
+        "missing": "{name} has no record for this link, so there's nothing to edit. Fix the link first.",
+        "unreadable": "Could not read the links of these devices. Try again."
       }
     },
     "remove_all_refs": {
