@@ -1,7 +1,8 @@
 import type { CSSResultGroup, TemplateResult, PropertyValues } from "lit";
 import { css, html, LitElement, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators";
-import { mdiDotsVertical, mdiWrench } from "@mdi/js";
+import { mdiDotsVertical, mdiPlus, mdiWrench } from "@mdi/js";
+import "@ha/components/ha-svg-icon";
 import memoizeOne from "memoize-one";
 import type { ActionDetail } from "@material/mwc-list";
 import type { HomeAssistant, Route } from "@ha/types";
@@ -52,6 +53,7 @@ import type { BrokenLinkAction } from "../config/broken-link-batch";
 import type { RunResults } from "./run-link-changes";
 import { runLinkChanges, runResultText } from "./run-link-changes";
 import { planLinkDeletion } from "./delete-link";
+import { showAddLinkDialog } from "./show-dialog-add-link";
 import { showBrokenLinksDialog } from "../config/show-dialog-broken-links";
 import { paneState } from "./pane-state";
 import type { AttributedLinks, ButtonLinks, LinkRow, RowDetail } from "./link-rows";
@@ -757,7 +759,7 @@ class InsteonDeviceOverviewPage extends LitElement {
             </ha-alert>
           `
         : nothing}
-      ${this._renderSections(links, own)}
+      ${this._renderSections(links, own, group)}
     `;
   }
 
@@ -847,15 +849,46 @@ class InsteonDeviceOverviewPage extends LitElement {
     }
   }
 
-  private _renderSections(links: AttributedLinks, own: ButtonLinks): TemplateResult {
+  private _renderSections(links: AttributedLinks, own: ButtonLinks, group: number): TemplateResult {
     const inert = own.controlledBy.filter(
       (row) => this._rowDetail(row, "controlled_by").detail.kind === "not_a_button",
     );
     const controlledBy = own.controlledBy.filter((row) => !inert.includes(row));
     return html`
-      ${this._section("controls", own.controls)} ${this._section("controlled_by", controlledBy)}
+      ${this._section("controls", own.controls)} ${this._renderAddLink(group)}
+      ${this._section("controlled_by", controlledBy)}
       ${this._renderOther([...links.other, ...inert])}
     `;
+  }
+
+  // Links this button to other devices, once the device's links are read.
+  private _renderAddLink(group: number): TemplateResult | typeof nothing {
+    const device = this._device;
+    if (!device || device.cat === MODEM_CAT || this._paneState(device) !== "loaded") {
+      return nothing;
+    }
+    return html`
+      <ha-button
+        class="add-link"
+        appearance="plain"
+        size="small"
+        @click=${() => this._addLink(device, group)}
+      >
+        <ha-svg-icon slot="start" .path=${mdiPlus}></ha-svg-icon>
+        ${this.insteon.localize("device.overview.add_link.action")}
+      </ha-button>
+    `;
+  }
+
+  private _addLink(device: InsteonDevice, group: number) {
+    showAddLinkDialog(this, {
+      insteon: this.insteon,
+      address: device.address,
+      name: device.name,
+      group,
+      battery: device.is_battery,
+      finished: () => this._fetchRecords(),
+    });
   }
 
   private _section(key: Section, rows: LinkRow[]): TemplateResult {
@@ -1172,6 +1205,7 @@ class InsteonDeviceOverviewPage extends LitElement {
         <div class="pane">
           ${state ?? nothing} ${this._renderPending(records)}
           <div class="empty">${localize("device.overview.no_links_stored")}</div>
+          ${this._renderAddLink(1)}
         </div>
       `;
     }
@@ -1180,7 +1214,7 @@ class InsteonDeviceOverviewPage extends LitElement {
     return html`
       <div class="pane">
         ${state ?? nothing} ${this._renderPending(records)}
-        ${this._renderBroken(device, links, false)} ${this._renderSections(links, own)}
+        ${this._renderBroken(device, links, false)} ${this._renderSections(links, own, 1)}
       </div>
     `;
   }

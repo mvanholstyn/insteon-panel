@@ -15,6 +15,7 @@ vi.mock("@ha/components/ha-spinner", () => ({}));
 vi.mock("@ha/resources/styles", () => ({ haStyle: [] }));
 vi.mock("@ha/common/navigate", () => ({ navigate: vi.fn() }));
 vi.mock("../src/config/show-dialog-broken-links", () => ({ showBrokenLinksDialog: vi.fn() }));
+vi.mock("../src/device/show-dialog-add-link", () => ({ showAddLinkDialog: vi.fn() }));
 vi.mock("../src/config/broken-link-batch", () => ({
   checkDevice: vi.fn(async () => undefined),
   changeDevice: vi.fn(async (_hass: unknown, changes: any) => ({
@@ -32,6 +33,7 @@ import type { ALDBRecord } from "../src/data/device";
 import { navigate } from "@ha/common/navigate";
 import { showConfirmationDialog } from "@ha/dialogs/generic/show-dialog-box";
 import { showBrokenLinksDialog } from "../src/config/show-dialog-broken-links";
+import { showAddLinkDialog } from "../src/device/show-dialog-add-link";
 import { changeDevice, checkDevice } from "../src/config/broken-link-batch";
 import "../src/device/insteon-device-overview-page";
 
@@ -419,6 +421,18 @@ describe("insteon-device-overview-page", () => {
     await settle(el);
     expect(changeDevice).not.toHaveBeenCalled();
     vi.mocked(checkDevice).mockImplementation(async () => undefined);
+  });
+
+  it("adds links from the selected button", async () => {
+    const el = await mount(makeHass(defaults()));
+    await select(el, 3);
+    const add = el.shadowRoot!.querySelector("ha-button.add-link") as HTMLElement;
+    expect(add.textContent).toContain("Add link");
+    add.click();
+    expect(showAddLinkDialog).toHaveBeenLastCalledWith(
+      el,
+      expect.objectContaining({ address: "60.7D.D6", group: 3, battery: false }),
+    );
   });
 
   it("navigates to the other device from a row", async () => {

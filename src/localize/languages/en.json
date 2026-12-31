@@ -187,7 +187,9 @@
           "changed": "The links of this device have changed. Reload this page and try again.",
           "unreadable": "Could not read this device.",
           "modem_link": "{total, plural, one {# link is} other {# links are}} kept, because the modem may not be able to control this device without {total, plural, one {it} other {them}}. To delete anyway, use the menu of each row.",
-          "not_started": "Stopped before this device."
+          "not_started": "Stopped before this device.",
+          "written": "{count, plural, one {# record} other {# records}} written",
+          "queued": "Will be written when this battery device next wakes. Press one of its buttons to wake it."
         }
       }
     },
@@ -363,6 +365,35 @@
         "firmware": "Firmware",
         "aldb_status": "Link database",
         "buttons": "Buttons"
+      },
+      "add_link": {
+        "action": "Add link",
+        "title": "Add links from {button}",
+        "mode_controls": "{button} controls other devices",
+        "mode_multiway": "Multi-way: {name} and other switches all control each other",
+        "hint_controls": "Choose the devices this button turns on and off, and how each responds.",
+        "hint_multiway": "Like a 3-way or 4-way switch: each switch turns all the others on and off. On keypads, choose which button takes part.",
+        "field": {
+          "mode": "What to link",
+          "devices": "Devices",
+          "level": "On level",
+          "on": "When turned on",
+          "ramp": "Fade",
+          "button": "Button"
+        },
+        "turns_on": "Turns on",
+        "turns_off": "Turns off",
+        "seconds": "{seconds} s",
+        "minutes": "{minutes} min",
+        "next": "Next",
+        "back": "Back",
+        "submit": "Write",
+        "unreadable": "Could not read the links of these devices. Try again.",
+        "confirm": "These records will be written:",
+        "records": "{count, plural, one {# record} other {# records}}",
+        "confirm_detail": "Responding devices are written first, then the controlling one, each read back to check it. Links that already match are kept. A battery device is written when it next wakes.",
+        "nothing": "These devices are already linked this way.",
+        "running": "Writing the devices one after the other. This can take a few minutes per device."
       }
     },
     "remove_all_refs": {
